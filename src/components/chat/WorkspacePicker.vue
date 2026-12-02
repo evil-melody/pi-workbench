@@ -7,12 +7,10 @@ import { PICK_TIMEOUT_NOTE, cancelPendingPick, pickDirectoryGuarded } from '@/co
 
 /**
  * 工作目录选择器：把「项目」与「目录」合成**一个**控件。
- *
  * 之前是项目下拉 + 独立的「换目录」按钮两处入口，语义重叠：
  * 项目本质上就是「某个目录 + 一个名字」，分成两个控件只会让人猜哪个才管用。
  * 这里合成一个 —— 触发器显示当前项目名（未绑定时显示末段路径 / 提示），
  * 菜单里既能切已有项目，也能直接挑本地目录。
- *
  * 菜单用 Teleport 挂到 body：首页 Hero 是 `overflow-y:auto` 的滚动容器，
  * 留在原地会被裁掉（同 AppSelect 曾经踩过的坑）。
  */
@@ -140,7 +138,6 @@ function place() {
 
 /**
  * 选中一个项目。
- *
  * 已绑目录 → 请求切换；没绑目录 → **就地拉起目录选择器把它绑上**，
  * 而不是静默返回（那正是「点了没反应」的另一半原因）。
  */
@@ -253,7 +250,7 @@ watch(
     </AppButton>
 
     <Teleport to="body">
-      <!-- AUDIT-021：menuStyle 是 Teleport 菜单的视口定位（功能性动态值，非纯样式），
+      <!-- menuStyle 是 Teleport 菜单的视口定位（功能性动态值，非纯样式），
            按铁律豁免条款保留内联，并在此注明。 -->
       <div v-if="open" ref="menu" class="ws-menu" :style="menuStyle">
         <p class="ws-menu-title" id="ws-menu-label">{{ t('工作目录') }}</p>

@@ -1,39 +1,88 @@
-/* AUDIT-012①：overlay/dialog/header/title/close 已随手搓弹层一起删除，
-   外壳由 AppModal 提供（含焦点陷阱与 Esc 全局关闭），这里只留面板内内容样式。 */
+/*
+ * 右栏文件段面板（right-rail 板 ① 口径）：外壳归 TraceDrawer，这里只管
+ * 头/路径行/动作带/正文/底栏五段。正文吃满栏高滚动，没有弹窗时代的
+ * 60vh 封顶与大片空洞。
+ */
+.ar-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
 
-/* 面板顶行：文件路径 + 外部打开入口。 */
-.ap-bar {
+.ar-sp {
+  flex: 1;
+}
+
+/* ── 头部：类别图标 + 文件名 + 关闭 ─────────────────────── */
+.ar-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
+  flex: none;
 }
 
-.path {
+.ar-fic {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.ar-fname {
+  min-width: 0;
   overflow: hidden;
-  flex: 1;
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-ui);
+  font-weight: 600;
 }
 
-.ext {
+.ar-close {
   flex: none;
-  padding: 3px 9px;
-  border: 1px solid var(--accent);
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--accent);
-  font-size: var(--fs-meta);
-  cursor: pointer;
+  color: var(--text-dim);
 }
 
-/* ── #66 M9 工具条 ────────────────────────────────────────────
- * 视图切换（预览/代码）与动作键（引用/复制/保存）同一族：
- * hairline 描边 + elev 底，和 .ext 拉开层级但不再造第三种样式。 */
-.ap-seg {
+/* ── 路径行：mono 中截省略 ──────────────────────────────── */
+.ar-path {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
+  flex: none;
+  min-width: 0;
+}
+
+.ar-path .p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+/* ── 动作带：seg 视图切换 + 四个动作键 ───────────────────── */
+.ar-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.ar-seg {
   display: inline-flex;
   flex: none;
   border: 1px solid var(--border);
@@ -41,7 +90,7 @@
   overflow: hidden;
 }
 
-.ap-seg-btn {
+.ar-seg-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -54,79 +103,60 @@
   cursor: pointer;
 }
 
-.ap-seg-btn + .ap-seg-btn {
+.ar-seg-btn + .ar-seg-btn {
   border-left: 1px solid var(--border);
 }
 
-.ap-seg-btn.on {
+.ar-seg-btn.on {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-.ap-act {
-  display: inline-flex;
+.ar-act {
   flex: none;
-  align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--fs-meta);
-  cursor: pointer;
 }
 
 @media (hover: hover) {
-
-  .ap-act:hover:not(:disabled),
-  .ap-seg-btn:hover {
+  .ar-seg-btn:hover {
     border-color: var(--accent);
     color: var(--accent);
   }
 }
 
-.ap-act:disabled {
+/* 外部打开 = 面板里唯一的 mint 描边件（行动键，与板 ① accent 列一致）。 */
+.ar-act.ext {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .ar-act.ext:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+}
+
+.ar-act:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
 /* 复制失败之类的瞬时状态说明，走 status 语义而不是错误红。 */
-.ap-note {
-  margin: 0 0 8px;
+.ar-note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
   color: var(--text-dim);
   font-size: var(--fs-meta);
 }
 
-/* 源码视图：等宽、可滚动，不裁字。 */
-.ap-code {
-  max-height: 60vh;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--bg-elev);
-}
-
-@media (hover: hover) {
-
-  .ext:hover:not(:disabled) {
-    background: var(--accent-soft);
-}
-}
-
-.ext:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* 明确的保真边界，避免用户把只读预览当成可交付成品。 */
+/* office 保真边界：避免把只读预览当成可交付成品。 */
 .caveat {
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-elev);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
   color: var(--text-dim);
   font-size: var(--fs-meta);
+  flex: none;
 }
 
 .caveat b {
@@ -134,12 +164,17 @@
   font-weight: 600;
 }
 
-.stage {
-  min-height: 220px;
+/* ── 正文：吃满栏高，滚动在面板内部 ─────────────────────── */
+.ar-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-sunken);
 }
 
 .state {
-  padding: 32px 0;
+  padding: var(--sp-8) 0;
   color: var(--text-dim);
   font-size: var(--fs-meta);
   text-align: center;
@@ -147,6 +182,14 @@
 
 .state.err {
   color: var(--danger);
+}
+
+/* 源码视图：等宽、不裁字，滚动交给 .ar-body。 */
+.ar-code {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev);
 }
 
 /* 预览区用项目自身的排版变量，避免「聊天区深色、预览区浅色」的割裂。 */
@@ -160,7 +203,8 @@
 }
 
 .frame {
-  height: 60vh;
+  height: 100%;
+  min-height: 320px;
   border: 0;
 }
 
@@ -249,4 +293,21 @@
   background: var(--bg-elev);
   color: var(--text-dim);
   font-size: var(--fs-meta);
+}
+
+/* ── 底栏：大小 · 行数 · 截断红字 ───────────────────────── */
+.ar-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  flex: none;
+}
+
+.ar-foot .bad {
+  color: var(--danger);
 }

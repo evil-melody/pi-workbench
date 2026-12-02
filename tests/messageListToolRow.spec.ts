@@ -56,12 +56,12 @@ const msgs = [
   },
 ]
 
-function mountList(streaming = false, list = msgs) {
+function mountList(streaming = false, list = msgs, extra: Record<string, unknown> = {}) {
   const errors: unknown[] = []
   const host = document.createElement('div')
   document.body.appendChild(host)
   const app = createApp({
-    render: () => h(MessageList, { messages: list, streaming, artifacts: {}, root: ROOT }),
+    render: () => h(MessageList, { messages: list, streaming, artifacts: {}, root: ROOT, ...extra }),
   })
   app.config.errorHandler = (e) => errors.push(e)
   app.mount(host)
@@ -79,15 +79,46 @@ describe('MessageList 工具行', () => {
     await nextTick()
 
     expect(errors).toEqual([])
-    // 本轮 3 个工具行 ≥ 阈值，先有一行「过程」汇总头（≥3 步才折叠，见 procCollapsible）
-    expect(host.querySelector('.proc-head .crow-title')?.textContent).toBe('过程')
+    // #42：折叠头换成轮次收口头——「已完成 · N 步工具调用」（WorkBuddy 形态），
+    // 不再是「过程 · N 步工具调用」；折叠语义不变（≥1 步即折，落定默认收起）。
+    expect(host.querySelector('.proc-head .crow-title')?.textContent).toBe('已完成')
     expect(host.querySelector('.proc-head .crow-summary')?.textContent).toBe('3 步工具调用')
+    // 本轮含一条失败工具（t3 boom）：tint 走 state-fail，但收口词仍是「已完成」
+    // （轮确实跑完了，红色只交给图标与「1 次工具失败」标）
+    expect(host.querySelector('.proc-head')?.className).toContain('state-fail')
+    expect(host.querySelector('.proc-fail-tag')?.textContent).toContain('1 次工具失败')
     const rows = toolRowsOf(host)
     expect(rows.map(titleOf)).toEqual(['Bash', 'Read', 'Tool call'])
     // bash 取 description（dsh SUMMARY_KEYS 顺序），read 取 path 且削掉工作区前缀
     expect(rows.map(summaryOf)).toEqual(['列目录', 'src/a.ts', 'mcp__db__query · select 1'])
     expect(host.textContent).not.toContain('"command"')
     expect(host.textContent).not.toContain(ROOT)
+  })
+
+  it('#78：teamLive 时末尾轮收口头显「团队执行中」不显「已完成」，且不盖耗时章', async () => {
+    // 2026-11-28 截图病灶：牵头轮落定（streaming=false）而团队还在后台跑，
+    // 收据已显绿色「已完成」——用户读成「任务收工了」。轮落了 ≠ 派遣落了。
+    const { host } = mountList(false, msgs, { teamLive: true })
+    await nextTick()
+    const head = host.querySelector('.proc-head')
+    expect(head?.querySelector('.crow-title')?.textContent).toBe('团队执行中')
+    // B1-b②（静/动两点制）：等待档独立走 state-wait（空心静止点），
+    // 与 state-live（实心脉冲）分道——不 state-ok 盖章的语义不变。
+    // 图标仍换团队（users）而非 check。
+    expect(head?.className).toContain('state-wait')
+    expect(head?.className).not.toContain('state-live')
+    expect(head?.className).not.toContain('state-ok')
+    // 耗时/步数收据在等待态不出现——「N分N秒 · 3 步工具调用」是收口账目
+    expect(head?.querySelector('.crow-summary')?.textContent).toBe('3 步工具调用')
+    expect(host.textContent).not.toContain('已完成')
+  })
+
+  it('#78：streaming 优先于 teamLive（内核流式时显「进行中」）', async () => {
+    const { host } = mountList(true, msgs, { teamLive: true })
+    await nextTick()
+    const head = host.querySelector('.proc-head')
+    expect(head?.querySelector('.crow-title')?.textContent).toBe('进行中')
+    expect(head?.className).toContain('state-live')
   })
 
   it('展开体里参数按语义分块（命令原文 + 结果同列），复制贴结果块右上角', async () => {
@@ -148,6 +179,26 @@ describe('MessageList 工具行', () => {
     expect(actions.querySelector<HTMLButtonElement>('.ta-btn')?.disabled).toBe(true)
   })
 
+  it('#42 轮次收口头：运行中显「进行中」，落定显「已完成」并带耗时', async () => {
+    // 带 ts 的夹具：首末消息相差 95s → 「1分35秒 · N 步工具调用」
+    const timed = [
+      { id: 'u1', role: 'user', text: '计时轮', ts: 1_700_000_000_000 },
+      { id: 'a1', role: 'assistant', text: '', ts: 1_700_000_010_000, tool: 'bash', toolCallId: 'c1', toolArgs: '{"command":"sleep 95"}', toolResult: 'ok' },
+      { id: 'a2', role: 'assistant', text: '', ts: 1_700_000_105_000, tool: 'read', toolCallId: 'c2', toolArgs: '{"path":"x"}', toolResult: 'ok' },
+      { id: 'a3', role: 'assistant', text: '总结正文', ts: 1_700_000_105_000 },
+    ]
+    const live = mountList(true, timed)
+    expect(live.host.querySelector('.proc-head .crow-title')?.textContent).toBe('进行中')
+    expect(live.host.querySelector('.proc-head')?.className).toContain('state-live')
+    // 运行中不显耗时——底部心跳线已经在计时，不重复报表
+    expect(live.host.querySelector('.proc-head .crow-summary')?.textContent).toBe('2 步工具调用')
+
+    const done = mountList(false, timed)
+    expect(done.host.querySelector('.proc-head .crow-title')?.textContent).toBe('已完成')
+    expect(done.host.querySelector('.proc-head')?.className).toContain('state-ok')
+    expect(done.host.querySelector('.proc-head .crow-summary')?.textContent).toBe('1分35秒 · 2 步工具调用')
+  })
+
   it('系统文本渲染成 notice 行：失败进 danger 档，重试进度保持中性档', async () => {
     const { host } = mountList(false, [
       { id: 's1', role: 'system', text: '模型请求失败：上游 429 rate limit exceeded' },
@@ -184,5 +235,70 @@ describe('MessageList 工具行', () => {
     // 展开体里的路径削掉工作区前缀，diff 行是 +b / -a
     expect(block.querySelector('.file-diff-path')?.textContent).toBe('src/a.ts')
     expect(block.querySelector('.file-diff')?.textContent).toContain('+b')
+  })
+
+  it('派遣卡即终点：同轮其后的思考/回声正文整段丢弃', async () => {
+    // 真机截图病灶：旧指令让模型在工具调用后写「团队已派出，运行 #xxx 已在后台
+    // 启动。」+ 一行思考——收据卡已经把结果承载了，多一句都是噪声。指令管新轮，
+    // 聚合层管存量 journal 回放。
+    const list: any[] = [
+      { id: 'u1', role: 'user', text: '派团队检查' },
+      {
+        id: 'd1',
+        role: 'assistant',
+        text: '',
+        tool: 'team_dispatch',
+        toolCallId: 'c1',
+        toolArgs: '{"team_id":"crew-frontend"}',
+        toolTeamId: 'crew-frontend',
+        toolRunId: 'live-1',
+      },
+      { id: 'n1', role: 'assistant', reasoning: 'The team has been dispatched and the run id is #live-1.', text: '' },
+      {
+        id: 'n2',
+        role: 'assistant',
+        text: '团队已派出，运行 #live-1 已在后台启动。',
+        // 内核把本轮用量记在最后一条 assistant 上——正是被丢的回声行
+        usage: {
+          input: 100,
+          output: 20,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 120,
+          cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.003 },
+        },
+      },
+    ]
+    const { host } = mountList(false, list)
+    await nextTick()
+    const text = host.querySelector('.msgs')?.textContent ?? ''
+    expect(host.querySelector('.tdc')).not.toBeNull()
+    expect(text).not.toContain('已在后台启动')
+    expect(text).not.toContain('run id is')
+    // 文本丢了，账目不能跟着丢：用量收据仍要落本轮尾部
+    expect(host.querySelector('.msg-usage')?.textContent).toContain('$0.003')
+  })
+
+  it('派遣前的正文不吃连坐：只有卡后的才被丢', async () => {
+    const list: any[] = [
+      { id: 'u1', role: 'user', text: '派团队检查' },
+      { id: 'p1', role: 'assistant', text: '先看现状。' },
+      {
+        id: 'd1',
+        role: 'assistant',
+        text: '',
+        tool: 'team_dispatch',
+        toolCallId: 'c1',
+        toolArgs: '{"team_id":"crew-frontend"}',
+        toolTeamId: 'crew-frontend',
+        toolRunId: 'live-1',
+      },
+      { id: 'n2', role: 'assistant', text: '团队已派出，运行 #live-1 已在后台启动。' },
+    ]
+    const { host } = mountList(false, list)
+    await nextTick()
+    const text = host.querySelector('.msgs')?.textContent ?? ''
+    expect(text).toContain('先看现状。')
+    expect(text).not.toContain('已在后台启动')
   })
 })

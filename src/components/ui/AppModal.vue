@@ -13,7 +13,7 @@ const props = defineProps<{
   bare?: boolean
 }>()
 
-// AUDIT-011：补 update:open 事件，让 v-model:open 双向绑定真正生效
+// 补 update:open 事件，让 v-model:open 双向绑定真正生效
 // （此前只 emit close，调用方写 v-model:open 时静默不同步）。
 const emit = defineEmits<{ close: []; 'update:open': [boolean] }>()
 
@@ -54,8 +54,8 @@ function onBackdrop(e: MouseEvent) {
 }
 
 /**
- * AUDIT-011：Tab 焦点陷阱——焦点锁在面板内循环，
- * 不会 Tab 到背后的页面上（原来可以，键盘用户会「走丢」）。
+ * Tab 焦点陷阱——焦点锁在面板内循环，
+ * 不会 Tab 到背后的页面上。
  */
 function trapTab(e: KeyboardEvent) {
   if (e.key !== 'Tab' || !panel.value) return
@@ -83,7 +83,7 @@ function trapTab(e: KeyboardEvent) {
 }
 
 /**
- * AUDIT-011：Esc 全局关闭。原来 Esc 挂在 backdrop 的 @keydown 上，
+ * Esc 全局关闭。原来 Esc 挂在 backdrop 的 @keydown 上，
  * 只有焦点恰好在面板内才生效——多数情况下按了没反应。
  */
 function onKeydown(e: KeyboardEvent) {

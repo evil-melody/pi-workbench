@@ -18,11 +18,9 @@ export function settleMenu(anchor: HTMLElement, style: Record<string, string>) {
 
 /**
  * 公共「···」菜单的开合/定位/关闭逻辑（样式在 ui/ContextMenu.css）。
- *
  * Teleport 到 body 的菜单有两个通用问题，这里一次收口：
  * 1. 定位：锚点右侧对齐、窄屏左钳制，绝不溢出视口；
  * 2. 关闭：点菜单外任意处 / Esc 关，监听随组件生命周期自动摘除。
- *
  * 侧栏项目菜单与运行记录菜单共用这一份，不再各写一遍。
  */
 export function useCtxMenu(width = 180) {

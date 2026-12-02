@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/i18n'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import {
   isLongStage,
   runStatusText,
@@ -9,41 +10,65 @@ import {
   stageLabel,
   type RunChain,
   type RunStage,
+  type StageStatus,
 } from '@/utils/runChain'
+import { groupTeamRuns, type TeamMemberRow } from '@/utils/teamRunLog'
+import { useTeamRunFeed } from '@/composables/useTeamRunFeed'
+import type { TeamRunEvent } from '@/composables/useAgentOps'
 
 /**
- * 运行链路全景图：节点 + 连线，按角色纵向分道。
- *
- * 为什么是纵向分道而不是左右泳道：轨迹抽屉只有 ~320px，390 窄屏也放不下并排成员，
- * 并排必然出现节点重叠或连线穿过节点。这里用「左侧时间轴 + 右侧节点卡」：
- * 连线只走节点左侧的独立轨道，任何宽度下都不会压到节点。
+ * 运行链路：一次运行 = 一个轮头（run-line）+ 一组缩进树行（tree-line）。
+ * 为什么是行列表而不是 SVG 节点卡：抽屉窄轨里节点盒 50px/行、细节块甩到
+ * 整图底部，长链路滚动量翻倍。tree-line 用 border-left 状态色承担层级，
+ * 一行 = 一步，点行在正下方就地展开细节；截断交 CSS ellipsis，不量字宽。
+ * 层级来自桥侧信封 `parentSpanId`（turn 为根、model 挂 turn、tool/gate 挂当前 model）：
+ * 工具与审批缩进到发起它的模型下面。
+ * `team_dispatch` / `team_replay` 节点下面挂成员叶子：调度在后台跑，成员进度在
+ * `.pi/teams/<id>.jsonl`，按返回 `details.run_id` 关联并轮询到收口为止。
+ * 请求进入 / 内核拉起 / 轮次结束三段主干不占行：处境已被轮头的状态胶囊 +
+ * 总时长表达，重复列行只会把真正的步骤挤出首屏。
  */
-const props = defineProps<{ chain: RunChain; compact?: boolean }>()
+const props = defineProps<{
+  chain: RunChain
+  events?: Record<string, TeamRunEvent[]>
+  /** 主干视图开关上提 ActivityPanel 单例——每张图各挂一个会各自为政，
+   * 一开关管全图，按钮挂在轨迹页签带右缘。 */
+  trunkView?: boolean
+  /** 轮次序号（父层按 chains 顺序给）：轮头显「第 N 轮」。 */
+  turn?: number
+}>()
 
-/** 侧栏宽度：轨道 x 与节点起点，窄屏下也不压缩。 */
-const RAIL_X = 12
-const NODE_X = 30
-const NODE_H = 50
-const ROW_GAP = 8
-const LANE_H = 24
-const HANDOFF_H = 26
+/** 深度封顶：窄抽屉里再缩就成一条缝。 */
+const MAX_DEPTH = 4
 
-const host = ref<HTMLElement | null>(null)
-const width = ref(320)
-const trunk = ref(false)
 const selectedKey = ref<string | null>(null)
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
 
 const summary = computed(() => runSummary(props.chain, now.value))
-const summaryText = computed(() => summary.value.parts.join(' → '))
 const durationText = computed(() => fmt(summary.value.duration))
+
+/** 轮头标题：用户任务原文优先，老记录没 prompt 时退回链路摘要。 */
+const chainTitle = computed(() => {
+  const body = props.chain.prompt.trim() || summary.value.parts.slice(0, -1).join(' → ')
+  if (!props.turn) return body
+  return body ? t('第 {0} 轮 · {1}', [props.turn, body]) : t('第 {0} 轮', [props.turn])
+})
+
+/** 轮头状态词色调：与折叠行同一张表（.st 六档，不建本地色板）。 */
+const chainTone = computed(() => {
+  const st = props.chain.status
+  if (st === 'ok') return 't-ok'
+  if (st === 'run') return 't-run'
+  if (st === 'cancelled') return 't-dim'
+  return 't-bad'
+})
 
 const selectedStage = computed(
   () => props.chain.stages.find((s) => s.key === selectedKey.value) ?? null,
 )
 
-const detailEl = ref<HTMLElement | null>(null)
+const detailEl = ref<HTMLElement | HTMLElement[] | null>(null)
 
 /**
  * 展开体的数据来源：`raw` 是内核原始 payload（缩进 JSON，≤6000 字），
@@ -125,19 +150,116 @@ const detail = computed(() => {
   }
 })
 
-/** 主干视图：折叠成功的工具细节，异常环节一个都不藏。 */
+/**
+ * 主干三段落名单 + 主干开关：折叠成功的工具细节，异常环节一个都不藏。
+ * 开关归父层单例。
+ */
 const visibleStages = computed(() =>
-  props.chain.stages.filter((s) => !trunk.value || s.kind !== 'tool' || s.status !== 'ok'),
+  props.chain.stages
+    .filter((s) => s.kind !== 'request' && s.kind !== 'kernel' && s.kind !== 'end')
+    .filter((s) => !props.trunkView || s.kind !== 'tool' || s.status !== 'ok'),
 )
 
 const hasOpen = computed(
   () => props.chain.status === 'run' || props.chain.stages.some((s) => s.endedAt == null),
 )
 
+/* ── 树化：深度按桥侧 parentSpanId 链回溯 ─────────────────────────── */
+
+const stageBySpan = computed(() => {
+  const m = new Map<string, RunStage>()
+  for (const s of props.chain.stages) if (s.spanId) m.set(s.spanId, s)
+  return m
+})
+
+/**
+ * 父链上真实存在的环节数即深度。turn span 不进 stages（桥侧根），
+ * 所以 model 天然 0 层、tool/gate 挂 model 得 1 层——与 pi_run.rs 的
+ * 「tool/gate 挂当前 model」规则一致。老事件没有信封 → 0 层平铺，不猜。
+ * seen 防环：信封是桥写的，理论无环，但渲染路径不能死循环。
+ */
+function depthOf(stage: RunStage): number {
+  let d = 0
+  let parent = stage.parentSpanId
+  const seen = new Set<string>()
+  while (parent && !seen.has(parent)) {
+    seen.add(parent)
+    const ps = stageBySpan.value.get(parent)
+    if (!ps) break
+    d += 1
+    parent = ps.parentSpanId
+  }
+  return Math.min(d, MAX_DEPTH)
+}
+
+/* ── 团队叶子：team_dispatch / team_replay 节点下的成员行 ─────────── */
+
+/*
+ * 单点轮询：父层喂的 `events` 覆盖了我引用的 teamId 就吃外部数据、
+ * 自 feed 停轮（refs 给空集）；未覆盖时自轮询顶上，数据到了自动交还。
+ * 坑一：两处各自轮询则同屏读数不同相（卡片与轨迹树互相打脸）。
+ * 坑二：停轮判据不能是「props 给了对象就停」——纯事件回放/注入场景下
+ * 顶层 feed 是空的，早停会把叶子断供。判据必须是覆盖度。
+ */
+const externalCovers = computed(() => {
+  const ev = props.events
+  if (!ev) return false
+  const ids = new Set(
+    props.chain.stages.flatMap((s) => (s.teamRun ? [s.teamRun.teamId] : [])),
+  )
+  if (!ids.size) return false
+  for (const id of ids) {
+    const list = ev[id]
+    if (!list || !list.length) return false
+  }
+  return true
+})
+const teamRefs = computed(() =>
+  externalCovers.value ? [] : props.chain.stages.flatMap((s) => (s.teamRun ? [{ ...s.teamRun }] : [])),
+)
+const teamFeed = useTeamRunFeed(teamRefs)
+
+/** stage.key → 该调度运行；日志未达时 run 为 undefined（渲染成等待注记，不造假）。 */
+const teamInfo = computed(() => {
+  const out = new Map<string, ReturnType<typeof groupTeamRuns>[number] | undefined>()
+  const source = externalCovers.value ? props.events! : teamFeed.value
+  for (const s of props.chain.stages) {
+    if (!s.teamRun) continue
+    const events = source[s.teamRun.teamId]
+    out.set(
+      s.key,
+      events?.length ? groupTeamRuns(events).find((r) => r.runId === s.teamRun!.runId) : undefined,
+    )
+  }
+  return out
+})
+
+function memberStatusText(m: TeamMemberRow): string {
+  // 在途 ≠ 失败：member_start 已落、member_end 未到的行要先判 running，
+  // 直接吃 `m.ok ? 产出 : 未跑通` 会把「正在跑」标成红色「未跑通」。
+  if (m.running) return t('执行中')
+  if (m.cancelled) return t('已取消')
+  if (m.skipped) return t('未执行')
+  return m.ok ? t('产出') : t('未跑通')
+}
+
+function fmtTk(n: number): string {
+  return n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+}
+
+function leafMeta(m: TeamMemberRow): string {
+  const bits: string[] = []
+  if (m.durationMs > 0) bits.push(fmt(m.durationMs))
+  if (m.tokens > 0) bits.push(t('{0} tk', [fmtTk(m.tokens)]))
+  return bits.join(' · ')
+}
+
 type Row =
-  | { type: 'lane'; id: string; lane: string; y: number; h: number }
-  | { type: 'handoff'; id: string; from: string; to: string; y: number; h: number }
-  | { type: 'node'; id: string; stage: RunStage; lane: string | null; y: number; h: number; title: string }
+  | { type: 'lane'; id: string; lane: string }
+  | { type: 'handoff'; id: string; from: string; to: string }
+  | { type: 'node'; id: string; stage: RunStage; depth: number }
+  | { type: 'leaf'; id: string; member: TeamMemberRow; depth: number; branch: string }
+  | { type: 'note'; id: string; text: string; why: string; tone: 'warn' | 'dim' | 'run'; depth: number }
 
 function isBackbone(stage: RunStage): boolean {
   return (
@@ -149,8 +271,9 @@ function isBackbone(stage: RunStage): boolean {
 }
 
 /**
- * 行几何只依赖节点集合，不读 `now`：每秒的耗时刷新只该换文字，
- * 不能重算坐标，否则整张 SVG（长任务能到上万像素高）每秒都要重排。
+ * 行序只依赖节点集合，不读 `now`：每秒的耗时刷新只该换文字，
+ * 不该动 DOM 结构。团队叶子/注记紧跟它的调度节点：日志逐行到达时行只在
+ * 节点下方追加，上面的节点不换位（与 runChain「首次出现定序」同一纪律）。
  */
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
@@ -158,75 +281,60 @@ const rows = computed<Row[]>(() => {
   for (const stage of visibleStages.value) {
     const lane = isBackbone(stage) ? null : stage.agentId || 'main'
     if (lane && lane !== lastLane) {
-      // key 跟着触发它的阶段走：上方插节点时不会换 key，元素得以复用而不是重建。
       if (lastLane && lastLane !== lane) {
-        out.push({ type: 'handoff', id: `handoff:${stage.key}`, from: lastLane, to: lane, y: 0, h: HANDOFF_H })
+        out.push({ type: 'handoff', id: `handoff:${stage.key}`, from: lastLane, to: lane })
       }
-      out.push({ type: 'lane', id: `lane:${stage.key}`, lane, y: 0, h: LANE_H })
+      out.push({ type: 'lane', id: `lane:${stage.key}`, lane })
     }
-    out.push({
-      type: 'node',
-      id: `node:${stage.key}`,
-      stage,
-      lane,
-      y: 0,
-      h: NODE_H,
-      title: stageTitle(stage),
-    })
+    const depth = depthOf(stage)
+    out.push({ type: 'node', id: `node:${stage.key}`, stage, depth })
+    // 团队调度节点 → 成员叶子 / 状态注记。
+    if (stage.teamRun) {
+      const run = teamInfo.value.get(stage.key)
+      const d = Math.min(depth + 1, MAX_DEPTH)
+      if (!run) {
+        out.push({
+          type: 'note',
+          id: `note:${stage.key}:wait`,
+          text: t('调度日志还没有这次运行的行（后台运行中）'),
+          why: '',
+          tone: 'run',
+          depth: d,
+        })
+      } else {
+        if (run.planOnly)
+          out.push({ type: 'note', id: `note:${stage.key}:planonly`, text: t('本机无 pi，仅返回计划'), why: '', tone: 'dim', depth: d })
+        if (run.planDegraded)
+          out.push({
+            type: 'note',
+            id: `note:${stage.key}:degraded`,
+            text: run.planError ? t('拆解降级：整任务广播 · {0}', [run.planError]) : t('拆解降级：整任务广播'),
+            why: run.planError,
+            tone: 'warn',
+            depth: d,
+          })
+        else if (run.planSkipped)
+          out.push({ type: 'note', id: `note:${stage.key}:skipped`, text: t('单成员团队，未拆解'), why: '', tone: 'dim', depth: d })
+        if (!run.members.length && !run.closed && !run.planOnly)
+          out.push({ type: 'note', id: `note:${stage.key}:running`, text: t('成员运行中…'), why: '', tone: 'run', depth: d })
+        const ms = run.members
+        ms.forEach((m, i) => {
+          out.push({
+            type: 'leaf',
+            id: `leaf:${stage.key}:${m.key}`,
+            member: m,
+            depth: d,
+            branch: i === ms.length - 1 ? '└' : '├',
+          })
+        })
+      }
+    }
     lastLane = lane
-  }
-  let y = 0
-  for (const row of out) {
-    row.y = y
-    row.h = row.type === 'node' ? NODE_H : row.type === 'lane' ? LANE_H : HANDOFF_H
-    y += row.h + ROW_GAP
   }
   return out
 })
 
-const nodeRows = computed(() => rows.value.filter((r): r is Extract<Row, { type: 'node' }> => r.type === 'node'))
-
-const nodes = computed(() => {
-  const w = Math.max(160, width.value - NODE_X - 8)
-  return nodeRows.value.map((r) => ({
-    ...r,
-    x: NODE_X,
-    width: w,
-    clipTitle: clip(r.title, w - 24, 12, 600),
-  }))
-})
-
-/** 副行文字与耗时各占一侧：耗时固定贴右，不再和参数抢同一行。 */
-const DUR_W = 54
-
-/** 副行按帧取值：只改文本节点，不动 `rows` / `nodes` 的缓存几何。 */
-function clipMeta(r: { stage: RunStage; width: number }): string {
-  return clip(stageSub(r.stage, now.value), r.width - 24 - DUR_W, 11, 400)
-}
-
-function durText(r: { stage: RunStage }): string {
-  return fmt(stageElapsed(r.stage, now.value))
-}
-
-const height = computed(() => {
-  const last = rows.value[rows.value.length - 1]
-  return last ? last.y + last.h + 8 : 24
-})
-
-/** 轨道只画到首尾节点中心，避免在空白处多出一截线。 */
-const rail = computed(() => {
-  const list = nodes.value
-  if (!list.length) return null
-  return { x: RAIL_X, y1: list[0].y + NODE_H / 2, y2: list[list.length - 1].y + NODE_H / 2 }
-})
-
-async function select(stage: RunStage) {
-  selectedKey.value = selectedKey.value === stage.key ? null : stage.key
-  if (!selectedKey.value) return
-  await nextTick()
-  // 详情块在整图下方，长链路里不滚过去的话，点完节点等于什么都没发生。
-  detailEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
+/* ── 行文字与图标 ─────────────────────────────────────────────────── */
 
 function fmt(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`
@@ -247,15 +355,48 @@ function stageTitle(stage: RunStage): string {
   return stage.kind === 'tool' ? toolParts(stage)[0] : stageLabel(stage)
 }
 
-/** 副行只说「这一步干了什么 / 出了什么问题」，耗时单独贴右。 */
-function stageSub(stage: RunStage, at: number): string {
+/** 行文 = 标题 · 这一步在干什么；耗时单独贴右，与页面其它数值同源。 */
+function nodeText(stage: RunStage): string {
   const bits: string[] = []
   if (stage.status !== 'ok') bits.push(runStatusText(stage.status))
   if (stage.retries) bits.push(t('重试 {0} 次', [stage.retries]))
-  if (isLongStage(stage, at)) bits.push(t('已耗时 {0}', [fmt(stageElapsed(stage, at))]))
+  if (isLongStage(stage, now.value)) bits.push(t('已耗时 {0}', [fmt(stageElapsed(stage, now.value))]))
   const body =
     stage.kind === 'tool' ? toolParts(stage)[1] || stage.detail : stage.kind === 'model' ? stage.result : stage.detail || stage.result
   if (body) bits.push(body)
+  const sub = bits.join(' · ')
+  const title = stageTitle(stage)
+  return sub ? `${title} · ${sub}` : title
+}
+
+function durText(stage: RunStage): string {
+  return fmt(stageElapsed(stage, now.value))
+}
+
+/** 状态 → 字形与色调：✓ 完成 / ◉(转圈) 进行 / ✕ 失败 / ⚠ 门禁 / — 中断。 */
+const STATUS_GLYPH: Record<StageStatus, { icon: string; cls: string }> = {
+  ok: { icon: 'check', cls: 'g-ok' },
+  run: { icon: 'spinner', cls: 'g-live' },
+  failed: { icon: 'close', cls: 'g-bad' },
+  blocked: { icon: 'alert-triangle', cls: 'g-warn' },
+  timeout: { icon: 'alert-triangle', cls: 'g-warn' },
+  cancelled: { icon: 'minus', cls: 'g-dim' },
+}
+
+function glyphOf(stage: RunStage): { icon: string; cls: string } {
+  return STATUS_GLYPH[stage.status]
+}
+
+function leafGlyph(member: TeamMemberRow): { icon: string; cls: string } {
+  if (member.running) return STATUS_GLYPH.run
+  if (member.cancelled || member.skipped) return STATUS_GLYPH.cancelled
+  return member.ok ? STATUS_GLYPH.ok : STATUS_GLYPH.failed
+}
+
+/** 成员叶行文：├ 名字 · 状态 · 子任务。 */
+function leafText(m: TeamMemberRow): string {
+  const bits = [m.name, memberStatusText(m)]
+  if (m.subTask) bits.push(m.subTask)
   return bits.join(' · ')
 }
 
@@ -274,50 +415,18 @@ function laneName(id: string): string {
   return table[id] ?? id
 }
 
-/**
- * 轨道名与交接文案同样要按图宽截断。
- * 小视口（抽屉 320px）下长 agentId 会画到 SVG 之外，被 .rg-host 直接硬切，
- * 连省略号都没有；这里用与节点标题同一套 canvas 量宽后再截。
- */
-const laneMax = computed(() => Math.max(48, width.value - NODE_X - 12))
-
-function laneText(id: string): string {
-  return clip(laneName(id), laneMax.value, 11, 600)
-}
-
 function handoffText(from: string, to: string): string {
-  return clip(t('交接：{0} → {1}', [laneName(from), laneName(to)]), laneMax.value, 11, 400)
+  return t('交接：{0} → {1}', [laneName(from), laneName(to)])
 }
 
-let measureCtx: CanvasRenderingContext2D | null = null
-const FONT_SANS = 'ui-sans-serif, -apple-system, "PingFang SC", sans-serif'
-const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-
-/** 用 canvas 量真实字宽再截断：SVG 里字被裁掉是最难发现的视觉缺陷（mono 比 sans 宽，必须分开量）。 */
-function clip(s: string, max: number, size: number, weight: number, mono = false): string {
-  if (max <= 0) return ''
-  if (!measureCtx && typeof document !== 'undefined') {
-    measureCtx = document.createElement('canvas').getContext('2d')
-  }
-  if (!measureCtx) return s
-  measureCtx.font = `${weight} ${size}px ${mono ? FONT_MONO : FONT_SANS}`
-  if (measureCtx.measureText(s).width <= max) return s
-  let lo = 0
-  let hi = s.length
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (measureCtx.measureText(`${s.slice(0, mid)}…`).width <= max) lo = mid
-    else hi = mid - 1
-  }
-  return `${s.slice(0, lo)}…`
-}
-
-function syncWidth() {
-  const el = host.value
-  if (!el) return
-  const w = Math.max(220, Math.floor(el.clientWidth))
-  // ResizeObserver 每次回调都写 ref 会连带重算整图几何；值没变就别动。
-  if (w !== width.value) width.value = w
+async function select(stage: RunStage) {
+  selectedKey.value = selectedKey.value === stage.key ? null : stage.key
+  if (!selectedKey.value) return
+  await nextTick()
+  // 细节块就在行正下方，但长链路里不滚过去的话，点完等于什么都没发生。
+  // v-for 内的 ref 是数组，同刻只有一块展开，取首元素。
+  const el = Array.isArray(detailEl.value) ? detailEl.value[0] : detailEl.value
+  el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
 watch(hasOpen, (open) => {
@@ -329,103 +438,104 @@ watch(hasOpen, (open) => {
   }, 1000)
 }, { immediate: true })
 
-onMounted(() => {
-  syncWidth()
-  const el = host.value
-  if (el && typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(syncWidth)
-    ro.observe(el)
-    unmounts.push(() => ro.disconnect())
-  }
-})
-
-const unmounts: Array<() => void> = []
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
-  for (const fn of unmounts) fn()
 })
 </script>
 
 <template>
-  <section class="run-graph" :class="{ 'is-compact': compact }">
-    <header class="rg-head">
-      <span class="rg-title-main">{{ t('运行链路') }}</span>
-      <span class="rg-summary">{{ summaryText }}</span>
-      <span class="rg-duration">{{ durationText }}</span>
-      <button class="rg-trunk" type="button" @click="trunk = !trunk">
-        {{ trunk ? t('看全部') : t('只看主干') }}
-      </button>
-    </header>
+  <section class="run-graph">
+    <div class="run-line">
+      <span class="rf-status st" :class="chainTone">{{ runStatusText(chain.status) }}</span>
+      <span class="t" :title="chainTitle">{{ chainTitle }}</span>
+      <span class="dur">{{ durationText }}</span>
+    </div>
 
     <p v-if="chain.degraded" class="rg-note">
       {{ t('该请求来自没有链路信封的旧记录，按轮次聚合展示，环节耗时不可用。') }}
     </p>
 
-    <div ref="host" class="rg-host">
-      <svg class="rg-svg" :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`" role="img" :aria-label="t('运行链路')">
-        <line v-if="rail" class="rg-rail" :x1="rail.x" :y1="rail.y1" :x2="rail.x" :y2="rail.y2" />
+    <div class="rg-rows">
+      <template v-for="row in rows" :key="row.id">
+        <div v-if="row.type === 'lane'" class="rg-lane-row">
+          <span class="rg-lane">{{ laneName(row.lane) }}</span>
+        </div>
 
-        <template v-for="row in rows" :key="row.type === 'node' ? row.stage.key : row.id">
-          <g v-if="row.type === 'lane'" class="rg-lane-row">
-            <text class="rg-lane" :x="NODE_X" :y="row.y + 16">{{ laneText(row.lane) }}</text>
-            <line class="rg-lane-rule" :x1="NODE_X" :x2="width - 8" :y1="row.y + row.h - 6" :y2="row.y + row.h - 6" />
-          </g>
-          <g v-else-if="row.type === 'handoff'" class="rg-handoff">
-            <line class="rg-rail is-handoff" :x1="RAIL_X" :x2="RAIL_X" :y1="row.y" :y2="row.y + row.h" />
-            <text class="rg-handoff-text" :x="NODE_X" :y="row.y + 17">
-              {{ handoffText(row.from, row.to) }}
-            </text>
-          </g>
+        <div v-else-if="row.type === 'handoff'" class="rg-handoff-line">
+          {{ handoffText(row.from, row.to) }}
+        </div>
+
+        <template v-else-if="row.type === 'node'">
+          <div
+            class="tree-line rg-node"
+            :class="[
+              `is-${row.stage.status}`,
+              isBackbone(row.stage) ? 'is-backbone' : `is-${row.stage.kind}`,
+              `d${row.depth}`,
+              selectedKey === row.stage.key && 'is-open',
+              isLongStage(row.stage, now) && 'is-long',
+            ]"
+            role="button"
+            tabindex="0"
+            :aria-expanded="selectedKey === row.stage.key"
+            :title="nodeText(row.stage)"
+            @click="select(row.stage)"
+            @keydown.enter="select(row.stage)"
+            @keydown.space.prevent="select(row.stage)"
+          >
+            <AppIcon
+              class="gl"
+              :class="[glyphOf(row.stage).cls, { spin: row.stage.status === 'run' }]"
+              :name="glyphOf(row.stage).icon"
+              :size="12"
+            />
+            <span class="txt">{{ nodeText(row.stage) }}</span>
+            <span class="dur">{{ durText(row.stage) }}</span>
+          </div>
+
+          <div v-if="selectedKey === row.stage.key && detail" ref="detailEl" class="tl-detail rg-detail">
+            <div class="tl-k">{{ t('输入') }}</div>
+            <pre v-if="detail.input" class="rg-pre">{{ detail.input }}</pre>
+            <p v-else class="is-why">{{ detail.inputWhy }}</p>
+            <div class="tl-k">{{ t('输出') }}</div>
+            <pre v-if="detail.output" class="rg-pre">{{ detail.output }}</pre>
+            <p v-else class="is-why">{{ detail.outputWhy }}</p>
+            <template v-if="detail.error">
+              <div class="tl-k">{{ t('失败') }}</div>
+              <p class="is-error">{{ detail.error }}</p>
+            </template>
+            <div class="tl-k">{{ t('原始事件') }}</div>
+            <pre v-if="detail.raw" class="rg-raw">{{ detail.raw }}</pre>
+            <p v-else class="is-why">{{ t('该步没有原始事件记录。') }}</p>
+          </div>
         </template>
 
-        <g
-          v-for="n in nodes"
-          :key="n.stage.key"
-          class="rg-node"
-          :class="[
-            `is-${n.stage.status}`,
-            isBackbone(n.stage) ? 'is-backbone' : `is-${n.stage.kind}`,
-            selectedKey === n.stage.key && 'is-selected',
-            isLongStage(n.stage, now) && 'is-long',
-          ]"
-          role="button"
-          tabindex="0"
-          :aria-expanded="selectedKey === n.stage.key"
-          @click="select(n.stage)"
-          @keydown.enter="select(n.stage)"
-          @keydown.space.prevent="select(n.stage)"
+        <!-- 成员叶子：team_dispatch / team_replay 节点下的收口行，全文在「智能体」面板。 -->
+        <div
+          v-else-if="row.type === 'leaf'"
+          class="tree-line tree-leaf rg-leaf"
+          :class="[row.member.running ? 'is-run' : row.member.ok ? 'is-ok' : 'is-bad', `d${row.depth}`]"
         >
-          <line class="rg-stub" :x1="RAIL_X" :x2="n.x" :y1="n.y + NODE_H / 2" :y2="n.y + NODE_H / 2" />
-          <path class="rg-arrow" :d="`M ${n.x - 4} ${n.y + NODE_H / 2 - 3} L ${n.x} ${n.y + NODE_H / 2} L ${n.x - 4} ${n.y + NODE_H / 2 + 3}`" />
-          <rect class="rg-box" :x="n.x" :y="n.y" :width="n.width" :height="NODE_H" rx="6" />
-          <rect class="rg-bar" :x="n.x" :y="n.y + 9" width="2" :height="NODE_H - 18" rx="1" />
-          <text class="rg-node-title" :x="n.x + 12" :y="n.y + 21">{{ n.clipTitle }}</text>
-          <text class="rg-node-meta" :x="n.x + 12" :y="n.y + 39">{{ clipMeta(n) }}</text>
-          <text class="rg-node-dur" :x="n.x + n.width - 12" :y="n.y + 39" text-anchor="end">{{ durText(n) }}</text>
-        </g>
-      </svg>
-    </div>
+          <AppIcon
+            class="gl"
+            :class="[leafGlyph(row.member).cls, { spin: row.member.running }]"
+            :name="leafGlyph(row.member).icon"
+            :size="12"
+          />
+          <span class="txt" :title="leafText(row.member)">
+            <span class="br">{{ row.branch }}</span>
+            <span class="rg-leaf-name">{{ row.member.name }}</span>
+            · {{ memberStatusText(row.member) }}<template v-if="row.member.subTask"> · {{ row.member.subTask }}</template>
+          </span>
+          <span class="dur rg-leaf-meta">{{ leafMeta(row.member) }}</span>
+        </div>
 
-    <div v-if="selectedStage && detail" ref="detailEl" class="rg-detail">
-      <div class="rg-detail-head">
-        <span class="rg-detail-title">{{ stageTitle(selectedStage) }}</span>
-        <span class="rg-detail-meta">{{ fmt(stageElapsed(selectedStage, now)) }} · {{ runStatusText(selectedStage.status) }}</span>
-      </div>
-      <dl class="rg-detail-body">
-        <dt>{{ t('输入') }}</dt>
-        <dd v-if="detail.input"><pre class="rg-pre">{{ detail.input }}</pre></dd>
-        <dd v-else class="is-why">{{ detail.inputWhy }}</dd>
-        <dt>{{ t('输出') }}</dt>
-        <dd v-if="detail.output"><pre class="rg-pre">{{ detail.output }}</pre></dd>
-        <dd v-else class="is-why">{{ detail.outputWhy }}</dd>
-        <template v-if="detail.error">
-          <dt>{{ t('失败') }}</dt>
-          <dd class="is-error">{{ detail.error }}</dd>
-        </template>
-        <dt>{{ t('原始事件') }}</dt>
-        <dd v-if="detail.raw"><pre class="rg-raw">{{ detail.raw }}</pre></dd>
-        <dd v-else class="is-why">{{ t('该步没有原始事件记录。') }}</dd>
-      </dl>
+        <!-- 状态注记：拆解降级 / 跳过 / 仅计划 / 等待日志。缺数据要写原因，不留白。 -->
+        <div v-else class="tree-line rg-note-line" :class="[`nt-${row.tone}`, `d${row.depth}`]" :title="row.why">
+          <span class="gl">{{ row.tone === 'run' ? '◉' : '!' }}</span>
+          <span class="txt">{{ row.text }}</span>
+        </div>
+      </template>
     </div>
   </section>
 </template>

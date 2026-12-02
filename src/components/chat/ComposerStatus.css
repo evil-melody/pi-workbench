@@ -15,15 +15,16 @@
 }
 
 /*
- * F11 动画收敛：这一页的持续动画只留三处（live 步心跳、工具行扫光、
+ * 动画收敛：这一页的持续动画只留三处（live 步心跳、工具行扫光、
  * turn 状态文字微光）。composer 是次要信号位，转圈静态化为一个环。
  */
 .spinner {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
-  border: 2px solid var(--accent-dim);
-  border-top-color: var(--accent);
+  /* 活体转圈吃 --live，mint 让位主行动。 */
+  border: 2px solid var(--live-dim);
+  border-top-color: var(--live);
   border-radius: 50%;
 }
 
@@ -41,7 +42,7 @@
   gap: var(--sp-1);
 }
 
-/* 窄栏工具条已被模型 / 思考档 / 角色占满：快捷键提示让位，避免被硬裁半个词 */
+/* 窄栏工具条已被思考档 / 角色占满：快捷键提示让位，避免被硬裁半个词 */
 @media (max-width: 1180px) {
   .hint {
     display: none;
@@ -49,7 +50,7 @@
 }
 
 /*
- * F10：dsh 式统计行与代码库索引状态行已迁到轨迹面板（ActivityPanel.css
+ * dsh 式统计行与代码库索引状态行已迁到轨迹面板（ActivityPanel.css
  * 的 .ctx-zone）——composer 这一行只留快捷键提示 / 活动语。
  * 中断已并入发送键位置（.composer-shell .stop），这里不再有第二个按钮。
  */

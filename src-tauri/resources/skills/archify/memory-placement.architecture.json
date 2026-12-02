@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Wave 2/3 职责归属评估",
+    "subtitle": "multimodal 渲染在 KB，多模态存储 + 后台复盘在 memory-service",
+    "output": "memory-placement.html"
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 2,
+    "origin": [40, 100],
+    "gapX": 30,
+    "gapY": 20,
+    "cellW": 420,
+    "cellH": 56
+  },
+  "components": [
+    { "id": "kb-title", "type": "frontend", "label": "Knowledge-Service", "sublabel": "检索 + 生成 + 上下文拼接", "row": 0, "col": 0, "size": [420, 48], "tag": "Layer 2-5" },
+    { "id": "mem-title", "type": "backend", "label": "Memory-Service", "sublabel": "记忆存储 + 生命周期管理 + 复盘", "row": 0, "col": 1, "size": [420, 48], "tag": "新服务" },
+
+    { "id": "kb-match", "type": "frontend", "label": "MemoryProvider 接口调用", "sublabel": "POST /search /memories (已落地)", "row": 1, "col": 0, "size": [420, 48] },
+    { "id": "mem-match", "type": "backend", "label": "REST API 检索/存储/修订/删除", "sublabel": "已定义契约，对端实现", "row": 1, "col": 1, "size": [420, 48] },
+
+    { "id": "kb-w2", "type": "frontend", "label": "W2-KB: ContentBlock 解析 + 渲染", "sublabel": "解析对端返回的 Contents[] → LLM prompt 格式", "row": 2, "col": 0, "size": [420, 48], "tag": "✅ KB 该做" },
+    { "id": "mem-w2", "type": "backend", "label": "W2-Mem: 多模态存储 + 检索", "sublabel": "存图/取图/ContentBlock 拼装 (image_ref+data_uri)", "row": 2, "col": 1, "size": [420, 48], "tag": "✅ Mem 该做" },
+
+    { "id": "kb-w3-bad", "type": "security", "label": "W3-KB ❌: 后台复盘 Worker", "sublabel": "扫 feedback → LLM 复盘 → 写回记忆 → 质量把关", "row": 3, "col": 0, "size": [420, 48], "tag": "❌ 越界" },
+    { "id": "mem-w3", "type": "backend", "label": "W3-Mem: 复盘 Worker (goroutine)", "sublabel": "接受 feedback 通知 → LLM 复盘 → 修订记忆", "row": 3, "col": 1, "size": [420, 48], "tag": "✅ Mem 该做" },
+
+    { "id": "kb-fb", "type": "frontend", "label": "POST /feedback (已落地)", "sublabel": "保存 score+correction，通知 memory-service", "row": 4, "col": 0, "size": [420, 48], "tag": "✅ 已落地" },
+    { "id": "mem-fb", "type": "backend", "label": "接受反馈通知 → 触发复盘", "sublabel": "POST /notify-feedback {queryID, score, correction}", "row": 4, "col": 1, "size": [420, 48], "tag": "新接口" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Knowledge-Service (已实现)", "wraps": ["kb-title", "kb-match", "kb-w2", "kb-w3-bad", "kb-fb"] },
+    { "kind": "region", "label": "Memory-Service (待建)", "wraps": ["mem-title", "mem-match", "mem-w2", "mem-w3", "mem-fb"] }
+  ],
+  "connections": [
+    { "from": "kb-match", "to": "mem-match", "label": "REST 契约", "variant": "emphasis", "fromSide": "right", "toSide": "left", "labelDy": -18 },
+    { "from": "kb-w2", "to": "mem-w2", "label": "ContentBlock", "variant": "dashed", "fromSide": "right", "toSide": "left", "labelDy": -18 },
+    { "from": "kb-fb", "to": "mem-fb", "label": "通知复盘", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelAt": [475, 466] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "KB 该做的 (W2 保留)", "items": [
+      "ContentBlock 解析: 从 memory-service 响应中解析 text/image_ref/image_data",
+      "多模态渲染: appendMemoryBlock 按 chat 模型能力分流 → 多模态传 image_url / 纯文本回退 caption",
+      "反馈端点: POST /feedback (已落地) → 保存 + 通知 memory-service"
+    ] },
+    { "dot": "emerald", "title": "Memory-Service 该做的 (W2/W3 迁走)", "items": [
+      "W2-Mem: 图片存储 (S3) + ContentBlock 拼装 (image_ref+data_uri+text)",
+      "W3-Mem: 复盘 Worker (goroutine 每日跑, 扫低评反馈, LLM 复盘, 修订记忆, TTL 管理, 质量把关)",
+      "新增 POST /notify-feedback: KB 通知 memory 已有反馈可复盘"
+    ] },
+    { "dot": "rose", "title": "为什么不能堆在 KB", "items": [
+      "记忆生命周期 (extract→store→retrieve→revise→expire) 是 memory-service 的核心职责",
+      "KB 放复盘 Worker = KB 开始写记忆 (越界) + 两个服务同时写同一数据 (竞态)",
+      "memory-service 作为独立产品，复盘/质量是它的 feature，不是 KB 的",
+      "分工清晰：KB 管检索+生成，Memory 管记忆全生命周期"
+    ] }
+  ]
+}

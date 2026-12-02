@@ -12,7 +12,6 @@ import type { RunRecord } from '@/composables/useReplay'
  * 打开 / 置顶 / 重命名 / 分享 → 独立窗口 / 打开文件夹 / 批量操作 →
  * 归档 / 删除。菜单本体用公共 ctx-menu 样式 + Teleport 到 body，
  * 定位与关闭逻辑收口在 useCtxMenu（与侧栏项目菜单同源）。
- *
  * 本组件只发意图（emit），所有写操作由父组件 RunHistory 落地。
  */
 const emit = defineEmits<{

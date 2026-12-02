@@ -3,7 +3,6 @@ import { open } from '@tauri-apps/plugin-dialog'
 
 /**
  * 打开原生目录选择器，返回所选绝对路径。
- *
  * 在浏览器环境（vitest / 开发预览）里插件不可用，此时返回 null，
  * 由调用方回退到手动输入路径，不阻塞流程。
  */
@@ -33,7 +32,7 @@ export const PICK_TIMEOUT_NOTE = () =>
 export interface GuardedPick {
   /** 选中的目录；未选 / 超时 / 已取消时为 null。 */
   dir: string | null
-  /** 系统选择器超时未返回（不是用户取消）——调用方应据此提示，而不是静默当取消。 */
+  /** 系统选择器超时未返回——调用方应据此提示，而不是静默当取消。 */
   timedOut: boolean
 }
 
@@ -50,7 +49,6 @@ export function cancelPendingPick(): void {
 
 /**
  * 带超时 + 代际丢弃的目录选择。
- *
  * 单独抽出来是因为有两处入口（工作目录选择器、首页「先选目录再发送」），
  * 而这两处都必须具备同样的兜底：`open()` 一旦不返回（原生弹窗被系统吞掉、
  * 主线程被占住等），用户就再也点不动了。

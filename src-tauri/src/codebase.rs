@@ -49,11 +49,12 @@ pub struct CodebaseIndexMeta {
 ///
 /// 优先环境变量 `CODEBASE_MEMORY_MCP_PATH`，其次 PATH，
 /// 最后回退几个常用安装位置（pipx / cargo / homebrew / .local）。
-fn find_binary() -> Result<PathBuf, String> {
+/// 新机器没有预装时返回 None，由 `cli_command` 走 npm 按需安装回退。
+fn find_binary() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("CODEBASE_MEMORY_MCP_PATH") {
         let pb = PathBuf::from(p);
         if pb.is_file() {
-            return Ok(pb);
+            return Some(pb);
         }
     }
 
@@ -61,13 +62,12 @@ fn find_binary() -> Result<PathBuf, String> {
         for dir in path_var.split(std::path::MAIN_SEPARATOR) {
             let candidate = Path::new(dir).join(TOOL_NAME);
             if candidate.is_file() {
-                return Ok(candidate);
+                return Some(candidate);
             }
         }
     }
 
-    let home = std::env::var("HOME").map_err(|_| "无法取得 HOME 环境变量".to_string())?;
-    let home = PathBuf::from(home);
+    let home = std::env::var("HOME").ok().map(PathBuf::from)?;
     let candidates = [
         home.join(".local").join("bin").join(TOOL_NAME),
         home.join(".cargo").join("bin").join(TOOL_NAME),
@@ -75,15 +75,38 @@ fn find_binary() -> Result<PathBuf, String> {
         PathBuf::from("/usr/local/bin").join(TOOL_NAME),
         PathBuf::from("/usr/bin").join(TOOL_NAME),
     ];
-    for c in candidates {
-        if c.is_file() {
-            return Ok(c);
+    candidates.into_iter().find(|c| c.is_file())
+}
+
+/**
+ * 构造调用 `codebase-memory-mcp cli` 的命令。
+ *
+ * 新机器首次安装后系统 PATH 里没有该二进制（用户实测报错），而 289MB 原生包
+ * 不适合塞进 bundle。npm 包只有 ~42KB，bin.js 首次运行会从 GitHub Releases
+ * 下载对应平台二进制并缓存到 npm 缓存目录，之后与原生安装同速。
+ * 所以：有原生二进制直接用；没有就 `npm exec --yes -- codebase-memory-mcp@VERSION` 回退，
+ * 换机器只需一次网络下载，不需要用户手动装任何东西。
+ *
+ * ponytail: 固定版本避免每次解析 latest 导致行为漂移；升级路径 = 改此常量。
+ */
+const NPM_FALLBACK_PKG: &str = "codebase-memory-mcp@0.12.1";
+
+fn cli_command(args: &[&str]) -> Command {
+    match find_binary() {
+        Some(bin) => {
+            let mut cmd = Command::new(bin);
+            cmd.args(args);
+            cmd
+        }
+        None => {
+            let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
+            let mut cmd = Command::new(npm);
+            let mut full = vec!["exec", "--yes", "--", NPM_FALLBACK_PKG];
+            full.extend_from_slice(args);
+            cmd.args(&full);
+            cmd
         }
     }
-    Err(format!(
-        "找不到 {} 二进制。请安装 codebase-memory-mcp 或设置 CODEBASE_MEMORY_MCP_PATH",
-        TOOL_NAME
-    ))
 }
 
 fn now_ms() -> u64 {
@@ -103,14 +126,12 @@ const INDEX_TIMEOUT_SECS: u64 = 300;
 /// 所以这里只截取第一个 `{` 到最后一个 `}` 之间的内容当作 JSON。
 /// 用 spawn + try_wait 轮询实现硬超时（std 没有带超时的 output()）。
 fn run_index(repo_path: &str) -> Result<Value, String> {
-    let bin = find_binary()?;
     let arg = serde_json::json!({ "repo_path": repo_path }).to_string();
-    let mut child = Command::new(&bin)
-        .args(["cli", "--json", "index_repository", &arg])
+    let mut child = cli_command(&["cli", "--json", "index_repository", &arg])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("启动 {} 失败: {}", TOOL_NAME, e))?;
+        .map_err(|e| format!("启动 {} 失败（新机器需先安装 Node.js 以走 npm 回退）: {}", TOOL_NAME, e))?;
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(INDEX_TIMEOUT_SECS);
     let status = loop {

@@ -1,5 +1,6 @@
-/* M5 推荐 chip：覆盖在输入框上方的浮层（对齐 WorkBuddy），不占文档流高度。
-   锚点是 .composer（position:relative），左右与输入区共用 --chat-pad。 */
+/* 接着问：药丸建议形态——每条建议按文本宽度收缩，左对齐纵列，
+   尾部 ↗ 表示「点了会发出去」。整行卡片列表会把三条建议挤成一块面板。
+   头部操作（换一批 / 关闭）保留——功能不能为了形态丢掉。 */
 .suggest-chips {
   position: absolute;
   left: var(--chat-pad);
@@ -7,43 +8,95 @@
   bottom: calc(100% - var(--sp-1));
   z-index: 5;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: var(--sp-2);
+  max-height: min(48vh, 380px);
   padding: var(--sp-2);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: var(--bg-elev);
   box-shadow: var(--sh-2);
 }
 
+.suggest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
 .suggest-label {
-  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
   color: var(--text-dim);
   font-size: var(--fs-sm);
 }
 
-.suggest-chip {
-  flex: 0 0 auto;
-  max-width: 220px;
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.suggest-chip:hover {
-  border-color: var(--accent);
-  background: var(--bg-hover);
+.suggest-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
 }
 
 .suggest-act {
   flex-shrink: 0;
+}
+
+.suggest-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+/* 药丸：宽度跟文本走（不撑满）、全圆角、浅绿底、无边框。
+   `variant="chip"` 只重置基座布局，配色几何全在这里——样式抽离铁律。 */
+.suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: none;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  transition: background 0.15s, color 0.15s;
+}
+
+.suggest-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.suggest-arrow {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.suggest-chip:hover {
+  background: var(--accent-soft);
+}
+
+.suggest-chip:hover .suggest-arrow {
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .suggest-act:first-child > span {
+    display: none;
+  }
 }

@@ -82,7 +82,7 @@ function profileValue(key: string): string {
 /** 只列有证据的画像项：没有内容就整行不渲染，不用「暂无证据」占四行。 */
 const filledProfile = computed(() => PROFILE_FIELDS.value.filter((f) => profileValue(f.key)))
 
-// —— 语义向量检索（B5，Rust/LanceDB 侧；与词面记忆列表互补）——
+// —— 语义向量检索——
 const vecStatus = ref<MemoryVecStatus | null>(null)
 const vecResults = ref<MemoryVecHit[]>([])
 const vecQuery = ref('')
@@ -140,6 +140,32 @@ function rel(ts?: number) {
   if (d < 3_600_000) return t('{0} 分钟前', [Math.floor(d / 60_000)])
   if (d < 86_400_000) return t('{0} 小时前', [Math.floor(d / 3_600_000)])
   return new Date(ts).toLocaleString()
+}
+
+// —— 标签分面：保留标签翻成中文类型，原始 tag 收进 title ——
+const TAG_LABEL: Record<string, string> = {
+  preference: t('偏好'),
+  taboo: t('禁忌'),
+  goal: t('长期目标'),
+  workflow: t('常用工作方式'),
+  world: t('客观事实'),
+  experience: t('助手决定'),
+  'dialogue-extract': t('自动抽取'),
+  proactive: t('主动任务'),
+}
+
+/** 一条 tag → 展示名 + 是否类型徽标（profile:/world 等保留标签 = 徽标，普通标签 = 普通 chip）。 */
+function tagView(tag: string): { label: string; kind: 'badge' | 'plain' | 'merged'; raw: string } {
+  if (tag.startsWith('merged:into=')) {
+    return { label: t('已并入新结论'), kind: 'merged', raw: tag }
+  }
+  const m = /^profile:([^=]+)=/.exec(tag)
+  if (m) {
+    return { label: TAG_LABEL[m[1]] ?? m[1], kind: 'badge', raw: tag }
+  }
+  const known = TAG_LABEL[tag]
+  if (known) return { label: known, kind: tag === 'world' || tag === 'experience' ? 'badge' : 'plain', raw: tag }
+  return { label: tag, kind: 'plain', raw: tag }
 }
 
 async function refresh() {
@@ -298,7 +324,7 @@ onUnmounted(() => {
     <header class="aops-head">
       <div class="aops-title">
         <h1>{{ t('记忆层') }}</h1>
-        <p class="muted">{{ t('跨会话长期记忆与知识库检索入口。写入的条目可被对话里的') }}<code>memory_recall</code>{{ t('召回，支撑 RAG 式知识复用。') }}</p>
+        <p class="muted">{{ t('记下的经验会留到下次对话继续用。助手需要时会自己查找，也可以直接问「还记得……吗」。') }}</p>
       </div>
       <div class="aops-meta">
         <span v-if="items.length" class="badge">{{ t('{0} 条', [items.length]) }}</span>
@@ -347,7 +373,7 @@ onUnmounted(() => {
 
       <div class="vec-bar">
         <AppIcon name="search" :size="14" />
-        <!-- AUDIT-005：原生 input → UI Kit AppInput（v-model + enter 行为不变） -->
+        <!-- 原生 input → UI Kit AppInput（v-model + enter 行为不变） -->
         <AppInput
           v-model="vecQuery"
           class="vec-input"
@@ -388,6 +414,9 @@ onUnmounted(() => {
         <li v-for="row in trash" :key="row.id" class="trash-card">
           <div class="trash-main">
             <p class="mem-text">{{ row.text }}</p>
+            <div v-if="row.tags?.some((x) => x.startsWith('merged:into='))" class="mem-tags">
+              <span class="chip chip-merged">{{ t('已并入新结论') }}</span>
+            </div>
             <span class="trash-tip">{{ remain(row.purge_at) }}</span>
           </div>
           <AppButton variant="secondary" class="btn" @click="undoDelete(row.id)">
@@ -427,7 +456,13 @@ onUnmounted(() => {
         </div>
         <p class="mem-text" :title="m.text">{{ m.text }}</p>
         <div v-if="m.tags?.length" class="mem-tags">
-          <span v-for="t in m.tags" :key="t" class="chip">{{ t }}</span>
+          <span
+            v-for="tg in m.tags"
+            :key="tg"
+            class="chip"
+            :class="{ 'chip-badge': tagView(tg).kind === 'badge', 'chip-merged': tagView(tg).kind === 'merged' }"
+            :title="tagView(tg).raw"
+          >{{ tagView(tg).label }}</span>
         </div>
       </li>
     </ul>
@@ -440,7 +475,7 @@ onUnmounted(() => {
             ? t('换个关键词，或清空搜索框。')
             : trash.length
               ? t('下面的待撤销条目可在 24 小时内恢复。')
-              : t('记下一条经验，或在对话里用 /memory 查看。') }}
+              : t('告诉我你的习惯和偏好，或直接写一条经验，我都会记下来。') }}
       </p>
       <div v-if="!query.trim() && !trash.length" class="empty-actions">
         <AppButton variant="primary" @click="dialog = true">{{ t('写入记忆') }}</AppButton>

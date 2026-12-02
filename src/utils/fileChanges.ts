@@ -1,18 +1,15 @@
 import { t } from '@/i18n'
 /**
- * G2 文件改动提取：把 Pi 内核的 edit/write 工具调用参数折算成结构化记录。
- *
- * 数据来源（内核实证）：
+ * 文件改动提取：把 Pi 内核的 edit/write 工具调用参数折算成结构化记录。
+ * 数据来源：
  * - `tool_execution_start` 事件：`{ toolName, args, toolCallId }`——agent 事件经
- *   agent-session 转发给 RPC 客户端，`args` 即工具入参原样。
+ * agent-session 转发给 RPC 客户端，`args` 即工具入参原样。
  * - `message_update` 内层 `toolcall_end`：`{ toolCall: { id, name, arguments } }`——
- *   pi-ai 流式协议的终点事件，同样带完整入参。
- *
+ * pi-ai 流式协议的终点事件，同样带完整入参。
  * 参数形状以内核 tool schema 为准（`dist/core/tools/edit.js`、`write.js`）：
  * - edit：`{ path, edits: [{ oldText, newText }] }`
  * - write：`{ path, content }`
- *
- * 纯函数、不依赖 Tauri，可单测。**不猜协议**：认不出的形状一律返回 null，
+ * 纯函数、不依赖 Tauri，可单测。**不猜协议**认不出的形状一律返回 null，
  * 由调用方决定忽略（对话区不显示），绝不在数据不全时编造 diff。
  */
 
@@ -65,7 +62,6 @@ function cleanEdits(raw: unknown): { oldText: string; newText: string }[] {
 
 /**
  * 从工具调用事件里提取文件改动；非 edit/write 或参数不完整返回 null。
- *
  * @param toolName 工具名（大小写不敏感）
  * @param args 工具入参（对象）
  * @param callId 工具调用 id（可选；缺失时按 `tool:path` 生成稳定 id 供去重）
@@ -110,7 +106,6 @@ export interface DiffLine {
 
 /**
  * 把一次改动摊成可显示的 diff 行。
- *
  * edit：按替换对输出 `- oldText` / `+ newText`（内核只给片段，没有整文件原文，
  * 不做行级对齐——如实呈现比假装 unified diff 诚实）。
  * write：整文件内容全部计为新增。
@@ -129,7 +124,6 @@ export function diffLines(c: PiFileChange): DiffLine[] {
 
 /**
  * 一次改动的增删行数（chip 上的 `+x −y`）。
- *
  * `diffLines` 已把 edit 的片段摊平成行，这里只数数，不再算第二种口径，
  * 保证 chip 的合计和展开的 diff 行永远一致。
  */
@@ -145,7 +139,6 @@ export function changeDelta(c: PiFileChange): { added: number; deleted: number }
 
 /**
  * chip 上显示的文件名（去掉目录）。
- *
  * dsh 的文件入口是一条可点的路径链接，摘要只留末端名字，完整路径放在
  * title / 预览里——整条绝对路径会把 chip 撑成一坨。`split` 同时认 `/` 与 `\`。
  */

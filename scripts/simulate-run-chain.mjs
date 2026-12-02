@@ -110,7 +110,9 @@ const STUB = `
         return r(null)
       }
       if (cmd === 'agent_teams_list') return r(D.teams || [])
-      if (cmd === 'agent_team_runs') return r(D.teamRuns)
+      // 真 Tauri IPC 每次序列化必返新副本；这里返回活数组引用会让前端
+      // computed 被 Object.is 钉死（引用不变 → 永不失效），账本停在首评。
+      if (cmd === 'agent_team_runs') return r(JSON.parse(JSON.stringify(D.teamRuns || [])))
       if (cmd === 'extensions_list') return r(D.extensions || [])
       if (cmd === 'proactive_snapshot') return r({ jobs: [], inbox: [], unread: 0, runningJob: null, grantUsage: null })
       if (cmd === 'conversations_list' || cmd === 'conversation_list') return r([])
@@ -232,23 +234,44 @@ async function main() {
     runIds[name] = run.runId
     const prompt = PROMPTS[name]
     console.log(`\n── 场景 ${name}：${prompt}`)
-    await sendPrompt(page, prompt, first)
+    // 轨迹是独占中栏的过程页签（#13）：展开时对话视图整体让位，composer 不在 DOM。
+    // 每轮发送前先收回轨迹，回到对话视图——上一轮留下的展开态会吃掉这一轮。
+    // 首轮例外：那时还在落地页（hero 输入框），轨迹入口都没渲染。
+    if (!first && !(await page.locator('.composer').count())) {
+      await page.locator('.trace-toggle').first().click()
+      await page.waitForTimeout(300)
+    }
+    try {
+      await sendPrompt(page, prompt, first)
+    } catch (e) {
+      await dumpCrash(page, name, `发送提示词`, e, pageErrors)
+      throw e
+    }
     first = false
     const api = helpers(run, emit, page)
     await api.open(prompt)
     await page.waitForTimeout(200)
-    if (!drawerOpen) {
-      // 运行链路入口已收进顶栏 .trace-toggle（气泡下不再重复渲染入口）。
+    // 每轮场景前确保轨迹展开：发送收回了一次，事件流要回到轨迹页才看得见。
+    if (!(await page.locator('.trace-drawer.open').count())) {
       await page.locator('.trace-toggle').first().click()
       await page.waitForTimeout(600)
+    }
+    if (!drawerOpen) {
       check('[入口] 点顶栏入口展开轨迹抽屉', (await page.locator('.trace-drawer.open').count()) === 1)
       const onTab = (await page.locator('.td-tab.on').first().innerText().catch(() => '')).trim()
       check('[入口] 抽屉停在轨迹页签', onTab.includes('轨迹'), `tab=${onTab}`)
       drawerOpen = true
     }
-    await SCENARIOS[name](api)
+    // 团队日志先落桩再发调度事件：叶子轮询的首拍在 dispatch 节点出现的瞬间触发，
+    // 日志晚到就要等下一个 4s 周期，截图会拍到「等待注记」而不是成员行。
     await pushTeamRuns(teamRows(name, run, api))
-    await page.waitForTimeout(400)
+    try {
+      await SCENARIOS[name](api)
+    } catch (e) {
+      await dumpCrash(page, name, '场景推演', e, pageErrors)
+      throw e
+    }
+    await page.waitForTimeout(600)
     // 每轮截图前把本轮节点图滚进视野（抽屉自己是一个滚动容器）。
     await page.locator(`.trace-drawer [data-run-id="${run.runId}"]`).scrollIntoViewIfNeeded().catch(() => {})
     await page.waitForTimeout(150)
@@ -259,6 +282,8 @@ async function main() {
   }
 
   // 主干折叠：只藏在成功的工具节点，异常环节一个都不藏。
+  // #94 B2② 断言同步：开关从每张图头的 .rg-trunk 上提为轨迹页签带右缘的
+  // .ap-tab-trunk 单例（12 张图 12 个开关 → 1 个管全图），点击目标跟着换。
   if (runIds.normal) {
     // 旧轮次默认折叠成 .run-fold 摘要，先点开才铺图（与 visual-check 同一口径）。
     const foldBtn = page.locator(`.trace-drawer .run-fold[data-run-id="${runIds.normal}"]`)
@@ -267,12 +292,13 @@ async function main() {
       await page.waitForTimeout(200)
     }
     const foldTarget = page.locator(`.trace-drawer [data-run-id="${runIds.normal}"]`)
+    const trunkBtn = page.locator('.trace-drawer .ap-tab-trunk')
     const before = await foldTarget.locator('.rg-node').count()
-    await foldTarget.locator('.rg-trunk').click()
+    await trunkBtn.click()
     await page.waitForTimeout(150)
     const after = await foldTarget.locator('.rg-node').count()
     check('主干折叠：收起成功的工具节点', after < before, `${before}→${after}`)
-    await foldTarget.locator('.rg-trunk').click()
+    await trunkBtn.click()
   } else {
     console.log('INFO  主干折叠仅在 normal 场景校验（异常场景不藏节点）')
   }
@@ -285,9 +311,9 @@ async function main() {
     await graph.scrollIntoViewIfNeeded().catch(() => {})
     await page.waitForTimeout(150)
     const geo = await inspectRunGraph(graph)
-    check(`[390][${name}] 节点不重叠`, geo.overlaps === 0, `overlaps=${geo.overlaps}`)
-    check(`[390][${name}] 连线不穿节点`, geo.crossings === 0, `crossings=${geo.crossings}`)
-    check(`[390][${name}] 文字不被裁`, geo.clipped === 0, `clipped=${geo.clipped}`)
+    check(`[390][${name}] 树行不顶破单行`, geo.tall === 0, `tall=${geo.tall}`)
+    check(`[390][${name}] 溢出文字一律截断`, geo.squeezed === 0, `squeezed=${geo.squeezed}`)
+    check(`[390][${name}] 右缘耗时不探出容器`, geo.durOut === 0, `durOut=${geo.durOut}`)
     check(`[390][${name}] 无横向溢出`, geo.overflow <= 1, `overflow=${geo.overflow}`)
     const shot = path.join(OUT, `390-${name}.png`)
     await page.locator('.trace-drawer').screenshot({ path: shot }).catch(() => {})
@@ -295,22 +321,40 @@ async function main() {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.waitForTimeout(400)
 
-  // 团队分道：打开过程面板的「智能体」页签。
-  await page.locator('.td-tab', { hasText: '智能体' }).first().click()
+  // 专家团调度账本（#53 改造）：#43 后住在轨迹面板的二级「智能体」页（顶层页签已下线）。
+  // 上面的 390 循环已在轨迹页跑图，抽屉大概率就在本页——再点「轨迹」会 toggle 收起，
+  // 所以只在二级页签还没出现时补点（与 visual-check 同坑同解）。
+  if (!(await page.locator('.trace-drawer .ap-tab').count())) {
+    await page.locator('.td-tab', { hasText: '轨迹' }).first().click()
+    await page.waitForTimeout(300)
+  }
+  await page.locator('.ap-tab', { hasText: '智能体' }).first().click()
   await page.waitForTimeout(400)
   // 组件在 onMounted 读一次 teamRuns，而场景数据是逐轮 push 的——
-  // 切页签时挂载早于最后一次 push，需点刷新按钮重读，否则分道为空。
+  // 切页签时挂载早于最后一次 push，需点刷新按钮重读，否则账本为空。
   await page.locator('.al-refresh').first().click().catch(() => {})
   await page.waitForTimeout(600)
-  const lanes = await page.locator('.agent-lanes .al-lane').count()
+  // 新形态：一次运行一行总账（团名 + 策略 + 状态词），展开才是成员行。
+  // 模拟数据没有 run_start 行 → 团名列走「未署名运行」兜底；裸 run 号只活在 title。
+  const runHeads = await page.locator('.agent-lanes .al-run-head').allInnerTexts()
+  const laneRows = await page.locator('.agent-lanes .al-lane').count()
+  const subRows = await page.locator('.agent-lanes .al-lane-sub').count()
+  const badLanes = await page.locator('.agent-lanes .al-lane.bad').count()
   const handoffs = await page.locator('.agent-lanes .al-handoff').count()
   await page.screenshot({ path: path.join(OUT, 'lanes.png'), fullPage: true })
-  // 只跑单个场景时成员调度记录本来就少，分道断言只在多场景下有参考价值。
+  // 只跑单个场景时成员调度记录本来就少，账本断言只在多场景下有参考价值。
   if (picked.length > 1) {
-    check('团队分道：至少 3 个成员泳道', lanes >= 3, `lanes=${lanes}`)
-    check('团队分道：顺序策略标出交接点', handoffs >= 1, `handoffs=${handoffs}`)
+    check(
+      '调度账本：一次运行一行总账（团名兜底「未署名运行」，无裸 run 号上屏）',
+      runHeads.length >= 2 && runHeads.every((t) => t.includes('未署名运行') && !/run-sim-/.test(t)),
+      `heads=${runHeads.length}`,
+    )
+    check('调度账本：至少 3 个成员行', laneRows >= 3, `lanes=${laneRows}`)
+    check('调度账本：拆解子任务并进成员行', subRows >= 2, `subs=${subRows}`)
+    check('调度账本：失败成员行标坏（retry/interrupt/timeout 场景）', badLanes >= 1, `bad=${badLanes}`)
+    check('调度账本：交接链已下线（.al-handoff 恒 0，#53 改造回归锁）', handoffs === 0, `handoffs=${handoffs}`)
   } else {
-    console.log(`INFO  团队分道 lanes=${lanes} handoffs=${handoffs}（单场景不设阈值）`)
+    console.log(`INFO  调度账本 heads=${runHeads.length} lanes=${laneRows} subs=${subRows} bad=${badLanes}（单场景不设阈值）`)
   }
 
   console.log('\n── 对照清单 ─────────────────────────────────────────')
@@ -326,6 +370,30 @@ async function main() {
   const failed = results.filter((r) => !r.ok).length
   console.log(`\n${results.length - failed}/${results.length} 项断言通过`)
   process.exit(failed || pageErrors.length ? 1 : 0)
+}
+
+/**
+ * 中断现场转储：模拟器一轮失败往往是「页面自己崩了」而不是断言错——
+ * 没有截图 + 路由 + 关键容器计数，日志里只剩一条 locator 超时，定位不到根因。
+ */
+async function dumpCrash(page, name, where, e, pageErrors) {
+  await page.screenshot({ path: path.join(OUT, `crash-${name}.png`) }).catch(() => {})
+  console.error(`场景 ${name} 在「${where}」中断：${e.message}`)
+  if (pageErrors.length) {
+    console.error('页面异常：')
+    for (const err of pageErrors) console.error(`  ${err}`)
+  }
+  const counts = await page
+    .evaluate(() => ({
+      composer: document.querySelectorAll('.composer').length,
+      msgs: document.querySelectorAll('.msgs').length,
+      hero: document.querySelectorAll('.hero-input-wrap').length,
+      graphs: document.querySelectorAll('.run-graph').length,
+      leaves: document.querySelectorAll('.rg-leaf').length,
+      notes: document.querySelectorAll('.rg-note-line').length,
+    }))
+    .catch(() => ({}))
+  console.error(`现场：url=${page.url()} ${JSON.stringify(counts)}`)
 }
 
 /** 点掉审批横幅（批准 / 拒绝），让它与链路里的工具门结论一致。 */
@@ -356,8 +424,10 @@ async function verifyScenario(page, name, runId) {
   const graph = page.locator(`.trace-drawer [data-run-id="${runId}"]`)
   check(`[${name}] 气泡下不重复渲染运行链路入口`, (await page.locator('.msgs .run-entry').count()) === 0)
   check(`[${name}] 抽屉里出现本轮节点图`, (await graph.count()) === 1)
+  // 主干三段（request/kernel/end）不进树行：处境由轮头状态胶囊 + 总时长表达。
+  // 阈值从 4 降到 3——最短场景（timeout）树里就是 模型→门禁→模型 三行。
   const nodes = await graph.locator('.rg-node').count()
-  check(`[${name}] 链路按节点纵向渲染`, nodes >= 4, `nodes=${nodes}`)
+  check(`[${name}] 链路按行纵向渲染`, nodes >= 3, `nodes=${nodes}`)
   const expect = EXPECTED[name] ?? {}
   for (const [cls, min] of Object.entries(expect)) {
     const n = await graph.locator(`.rg-node.is-${cls}`).count()
@@ -370,14 +440,15 @@ async function verifyScenario(page, name, runId) {
     check('[interrupt] 没有环节停在进行中', running === 0, `running=${running}`)
   }
   if (name === 'expert') {
-    const titles = (await graph.locator('.rg-node-title').allTextContents()).map((t) => t || '')
+    // tree-line 版行文在 .txt（标题 · 副文合并单行），接管词进标题段。
+    const titles = (await graph.locator('.rg-node .txt').allTextContents()).map((t) => t || '')
     check('[expert] 链路里出现「专家 代码评审专家 接管」', titles.some((t) => t.includes('专家 代码评审专家 接管')), titles.join(' | ').slice(0, 160))
     check('[expert] 链路里出现「交接给专家 实现专家」', titles.some((t) => t.includes('交接给专家 实现专家')), titles.join(' | ').slice(0, 160))
   }
   const geo = await inspectRunGraph(graph)
-  check(`[${name}] 节点不重叠`, geo.overlaps === 0, `overlaps=${geo.overlaps}`)
-  check(`[${name}] 连线不穿节点`, geo.crossings === 0, `crossings=${geo.crossings}`)
-  check(`[${name}] 文字不被裁`, geo.clipped === 0, `clipped=${geo.clipped}`)
+  check(`[${name}] 树行不顶破单行`, geo.tall === 0, `tall=${geo.tall}`)
+  check(`[${name}] 溢出文字一律截断`, geo.squeezed === 0, `squeezed=${geo.squeezed}`)
+  check(`[${name}] 右缘耗时不探出容器`, geo.durOut === 0, `durOut=${geo.durOut}`)
   check(`[${name}] 无横向溢出`, geo.overflow <= 1, `overflow=${geo.overflow}`)
 }
 
@@ -450,6 +521,43 @@ function helpers(run, emit, page) {
         args,
         isError,
         result: { content: [{ type: 'text', text: output }] },
+        ...env,
+        spanStartedAt: t0,
+        spanEndedAt: Date.now(),
+        pi_ts: Date.now(),
+      })
+      return id
+    },
+    /** 团队调度：入参 `team_id` + 返回 `details.run_id`，链路树按这对键挂成员叶子。 */
+    async dispatch(agent, parent, task, ms) {
+      const id = span()
+      const t0 = Date.now()
+      const callId = `call-${id}`
+      const args = { team_id: 'sim-code-crew', task }
+      const env = { ...base(), agentId: agent.id, spanId: id, parentSpanId: parent, spanKind: 'tool' }
+      // #95 会话作用域的前提：消息流要先长出派遣 chip（toolcall_start），
+      // 后续 tool_execution_* 才有落点（piEvents 只回填已存在的 chip，
+      // `if (!chip) return`）。没有这一发，dispatchRefs 恒空 → 账本永远走
+      // 全局回落 → all 全史 slice(0,6) 砍掉最旧的 normal（subs=0 根因）。
+      // 形状对齐 #33 已验证的派遣卡事件（visual-check toolcall_start 段）。
+      await emit({
+        type: 'message_update',
+        assistantMessageEvent: { type: 'toolcall_start', toolCall: { id: callId, name: 'team_dispatch' } },
+        ...env,
+        spanStartedAt: t0,
+        pi_ts: t0,
+      })
+      await emit({ type: 'tool_execution_start', toolCallId: callId, toolName: 'team_dispatch', args, ...env, spanStartedAt: t0, pi_ts: t0 })
+      await hold(ms)
+      await emit({
+        type: 'tool_execution_end',
+        toolCallId: callId,
+        toolName: 'team_dispatch',
+        args,
+        result: {
+          content: [{ type: 'text', text: `已在后台派发团队任务（运行 #${run.runId.slice(-6)}）` }],
+          details: { run_id: run.runId, real: true },
+        },
         ...env,
         spanStartedAt: t0,
         spanEndedAt: Date.now(),
@@ -591,6 +699,24 @@ function helpers(run, emit, page) {
 
 function teamRows(name, run, api) {
   const rows = [{ run_id: run.runId, strategy: 'sequential', real: true, at: run.startedAt }]
+  // 牵头拆解表：normal 场景带子任务，验证分道视图真显示「谁拿哪段」。
+  const PLANS = {
+    normal: [
+      ['Vera', '定位索引写入死锁根因，给出证据行号'],
+      ['Max', '按根因改锁外提交并补回归断言'],
+      ['Ray', '复核改动面是否越界，给合并结论'],
+    ],
+  }[name] ?? []
+  if (PLANS.length) {
+    rows.push({
+      run_id: run.runId,
+      type: 'plan',
+      lead: 'Vera',
+      at: run.startedAt + 1,
+      tokens: 1100,
+      items: PLANS.map(([member, sub]) => ({ member, label: member, sub_task: sub })),
+    })
+  }
   const outputs = {
     normal: [
       ['Vera', true, 'STATUS: PASS｜索引写入死锁根因：持锁调用 save 重入。证据 src/index/store.ts:112。'],
@@ -611,8 +737,14 @@ function teamRows(name, run, api) {
   for (const [member, ok, output] of outputs) {
     round = member === last ? round + 1 : 1
     last = member
-    rows.push({ ...api.member(member, ok, output, round) })
+    const row = { ...api.member(member, ok, output, round) }
+    // 拆解命中的成员带上子任务：分道行要显示「谁拿哪段」，与真实日志同口径。
+    const plan = PLANS.find((p) => p[0] === member)
+    if (plan) row.sub_task = plan[1]
+    rows.push(row)
   }
+  // 收口行：叶子轮询按 run_end 停表，缺它日志会一直被认为「后台运行中」。
+  if (rows.length > 1) rows.push({ run_id: run.runId, type: 'run_end', at: Date.now() })
   return rows
 }
 
@@ -639,10 +771,10 @@ const EXPECTED = {
 
 /** 人工核对清单：跑完界面应该看到什么。 */
 const CHECKLIST = {
-  normal: 'normal    正常完成：节点图从请求进入 → 内核 → 模型（Horizon/Vera/Max/Ray，按成员分道）→ 工具（含 1 次工具门确认）→ 轮次结束；末节点绿色，摘要「模型 → N 次工具 → 完成」。',
+  normal: 'normal    正常完成：节点图从请求进入 → 内核 → 模型（Horizon/Vera/Max/Ray，按成员分道）→ 工具（含 1 次工具门确认）→ 轮次结束；team_dispatch 节点缩进在模型下、下面挂 Vera/Max/Ray 三片收口叶子（子任务 + 时长·token）；末节点绿色，摘要「模型 → N 次工具 → 完成」。',
   long: 'long      长任务：pnpm test 节点保持进行中，超 10s 后描边变虚线、耗时前加「已耗时」，数字每秒增长；收口后变绿。',
   blocked: 'blocked   门拒绝：工具门节点标黄并写「被工具门拒绝」，对应工具节点失败；整轮仍是「完成」，摘要出现「1 次被拒」。',
-  retry: 'retry     失败重试：Max 的工具节点标红（错误原文点开可见），随后出现「自动重试」节点并成功；整轮完成。',
+  retry: 'retry     失败重试：team_dispatch 节点下挂 Max 两片叶子（未跑通 → 产出，与日志原序一致）；Max 的工具节点标红（错误原文点开可见），随后出现「自动重试」节点并成功；整轮完成。',
   interrupt: 'interrupt 中途中断：整轮「已中断」，未收口的工具节点跟着变灰（已中断），不再停在「进行中」。',
   timeout: 'timeout   审批超时：工具门节点标黄「等待审批超时」，与「被拒」「失败」区分开（时间回拨等价模拟 90s 未决）。',
   expert: 'expert    专家接力：链路里先出现「专家 代码评审专家 接管」，越界的 bash 标红并写明未授权，随后出现「交接给专家 实现专家」，实现专家继续做修复。',
@@ -652,6 +784,8 @@ const SCENARIOS = {
   /** 正常完成：主理人拆任务 → 两个专家 + 审查 → 合并交付。 */
   async normal(a) {
     const lead = await a.model(ROLES.lead, '收到。拆成三步：Vera 查根因、Max 改实现、Ray 审改动。先派 Vera。', 700)
+    // 牵头派发：树里这个工具节点下面挂三位成员的收口叶子（数据来自桩里的团队日志）。
+    await a.dispatch(ROLES.lead, lead, '排查索引写入死锁并修复、复核改动', 400)
     await a.tool(ROLES.lead, lead, 'codebase_search', { query: '索引写入 死锁' }, '命中 6 处：src/index/store.ts:112 持锁调用 save。', 380)
     const vera = await a.model(ROLES.vera, '先只读排查，不改文件。', 500)
     await a.tool(ROLES.vera, vera, 'read', { path: 'src/index/store.ts' }, '1  fn save(db) {\n2    db.lock(() => this.write())   // 锁内重入', 420)
@@ -700,6 +834,8 @@ const SCENARIOS = {
   /** 成员失败 → 主理人重试 → 成功。 */
   async retry(a) {
     const lead = await a.model(ROLES.lead, '让 Max 修空值崩溃，失败就重试一次。', 500)
+    // 重放语义：同一 run 里 Max 出现两行（失败 + 成功），叶子按日志原序都挂出来
+    await a.dispatch(ROLES.lead, lead, '修分道视图空值崩溃', 300)
     const max = await a.model(ROLES.max, '开始改 AgentLanes 的 payload 判空。', 500)
     await a.tool(ROLES.max, max, 'bash', { command: 'pnpm typecheck' }, "src/components/chat/AgentLanes.vue(57,18): error TS18047: 'payload' is possibly 'null'.", 700, true)
     await a.model(ROLES.max, 'STATUS: FAIL｜类型检查未通过。', 400)

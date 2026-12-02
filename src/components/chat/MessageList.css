@@ -3,7 +3,7 @@
   min-height: 0;
   overflow: auto;
   /*
-   * F2：横向内衬用 --chat-pad，与 chat-header / step-strip / composer 同一个公式。
+   * 横向内衬用 --chat-pad，与 chat-header / step-strip / composer 同一个公式。
    * 之前这里把公式重抄了一遍，四份拷贝只要有一处不同就是「三条线对不齐」。
    */
   padding: var(--sp-6) var(--chat-pad) var(--sp-5);
@@ -57,20 +57,25 @@
  * turn 聚合：一次回复折算出的多条消息已在 MessageList.vue 并成一个块，
  * 旧的「连续行负 margin 拼接」（cont hack）随聚合一起删除——现在块内
  * 各段（Think 行 / 正文 / 工具行）靠下面的相邻间距排开。
- *
- * dsh 的节奏（.EvIC1a_flowItem）：过程块之间 8px、正文与块之间 16px。
- * 工具/Think 行因此贴合成一组，只有换成正文时才留白。
+ * 起改用「正文优先」节奏：
+ * 块内普通相邻 8px、过程块→正文 20px、正文→过程块 12px——折叠头和总结
+ * 之间必须读出落差，这是 WorkBuddy 参考形态（图 3）的基本呼吸。
+ */
+/*
+ * 正文呼吸感：块内间距整体放宽一档，
+ * 过程头与正文之间的落差加大——WorkBuddy 参考形态里「状态行 → 正文」
+ * 之间是有明显留白的，4px 的贴行把折叠头和总结粘成一块。
  */
 .msg-body > * + * {
-  margin-top: var(--sp-1);
+  margin-top: var(--sp-2);
 }
 
 .msg-body > .crow + :not(.crow) {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-5);
 }
 
 .msg-body > :not(.crow) + .crow {
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 
 /*
@@ -104,13 +109,99 @@
 }
 
 /*
- * F7：用户行保留右对齐，但改为「整行右贴 + 气泡内文字左对齐」。
- * row-reverse 和 text-align:right 一起删——头像不再每条挂（右侧只剩气泡和操作行，
- * 右贴靠 align-self 就够了，不需要反向 flex）。
+ * 轮次收口头（WorkBuddy 形态）：「过程」折叠头换成状态行——
+ * 「已完成 15分20秒 · 3 步工具调用 ›」。状态词用正文字体（crow-title
+ * 基座是 mono，那是给工具名准备的），语义色只落在状态词与图标上，
+ * 摘要（耗时 · 步数）保持 faint——「先读状态，再读账目」。
+ * 轮头章节化：加通栏上分隔线——「轮边界」与「行内步骤」
+ * 同灰同高时读不出分节；细分隔线把每一轮立成章节。行高沿用 .crow 基座的
+ * 24px。
+ */
+.turn-head {
+  border-top: 1px solid var(--border-soft);
+  padding-top: var(--sp-2);
+}
+
+.turn-head .crow-title {
+  font-family: inherit;
+  max-width: none;
+  font-weight: var(--fw-medium);
+}
+
+.turn-head.state-ok .crow-icon {
+  color: var(--ok);
+}
+
+.turn-head.state-ok .crow-title {
+  color: var(--text-dim);
+}
+
+/* 失败轮的收口词仍是「已完成」（轮确实跑完了），红色只交给图标与
+   尾部的「N 次工具失败」标——状态词整行染红会和「调度中断」一类
+   真失败形态混淆，读者分不清「跑完但有错」和「根本没跑完」。 */
+.turn-head.state-fail .crow-icon {
+  color: var(--danger);
+}
+
+.turn-head.state-live .crow-icon {
+  /* 轮次活体状态吃 --live，mint 让位主行动。 */
+  color: var(--live);
+  /* 静/动两点制：进行中=动——图标脉冲，读得出「内核正在说话」。 */
+  animation: st-pulse var(--loop-pulse) ease-in-out infinite;
+}
+
+.turn-head.state-live .crow-title {
+  color: var(--text-dim);
+}
+
+/* 团队执行中=静——空心静止点语义（ui-kit .st.wait 同款），
+   图标保留，色同吃 --live 但不脉冲。 */
+.turn-head.state-wait .crow-icon {
+  color: var(--live);
+}
+
+.turn-head.state-wait .crow-title {
+  color: var(--text-dim);
+}
+
+.turn-head.state-stopped .crow-icon,
+.turn-head.state-stopped .crow-title {
+  color: var(--warn-ink);
+}
+
+/*
+ * 用户行右置（chat.html 效果图口径）：栅格镜像成「内容列 + 右轨」，
+ * 气泡贴内容列右缘，「人」轨落在最右列——DOM 顺序（轨在前）不动，靠
+ * 显式列位翻转。行容器仍 stretch 通栏：提问刻度条（PromptRail）贴的是
+ * 行盒右缘，收窄行盒会让刻度压气泡。
  */
 .msg-row.user {
-  align-self: flex-end;
-  max-width: 80%;
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rail);
+  column-gap: var(--sp-2);
+}
+
+.msg-row.user .user-rail {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+}
+
+.msg-row.user .msg-body {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.msg-rail {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r);
+  background: var(--bg-active);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-meta);
+  color: var(--accent);
 }
 
 .msg-row.assistant {
@@ -119,7 +210,7 @@
 }
 
 /*
- * F3：turn 里所有行共用 rail 栅格，头像 / 图标 / live 心跳环全部落在 26px rail 列，
+ * turn 里所有行共用 rail 栅格，头像 / 图标 / live 心跳环全部落在 26px rail 列，
  * 文本落在第二列。行尾没有计时/操作，用两列版（--turn-grid-2）。
  */
 .msg-row.assistant .msg-body {
@@ -130,11 +221,10 @@
 }
 
 /*
- * rail 竖线（relay console 的 .step::before）。top:26px 起于头像下沿；
+ * rail 竖线（relay console 的 .step:before）。top:26px 起于头像下沿；
  * 尾部 --rail 渐隐——last-row（live 步 / 操作行）下面不再拖一条线。
- *
  * ponytail: 线是容器级连续段，做不到「error 行单独不画」（那需要逐行伪元素）。
- * 升级路径：改成每行一个 ::before 的行内 rail，代价是行高/间距一变就要重算。
+ * 升级路径：改成每行一个 :before 的行内 rail，代价是行高/间距一变就要重算。
  */
 .msg-row.assistant .msg-body::before {
   content: '';
@@ -179,7 +269,6 @@
 
 /*
  * 系统行 = notice（P0-2）。
- *
  * 原来是「π 头像 + pi 标签 + 一段裸灰字」：一条限流报错和一句普通提示长得完全一样，
  * 用户只能逐字读。现在走整行 tinted 容器（border + 语义底色 + --r 圆角），语义由
  * MessageList 的 sysNotice 判档：error 用 danger，warn 用 warn，进行中/中性用 elev。
@@ -297,7 +386,7 @@
   min-width: 0;
 }
 
-/* F7：气泡本体右贴由 .msg-row.user 的 align-self 负责，这里只把内容右靠，文字保持左读。 */
+/* 用户气泡贴内容列右缘，操作行回到气泡右下。 */
 .msg-row.user .msg-body {
   position: relative;
   display: flex;
@@ -318,11 +407,9 @@
 
 /* 用户气泡外的一排小操作（复制 / 回到此处）：dsh 的复制图标就在气泡外侧，
    放进气泡里会让「可点」和「可复制」抢同一块点击区域。
-   F21（P1-5）：贴气泡右缘、默认不显示——每条历史消息底下常驻两个灰按钮，
+   （P1-5）：贴气泡右缘、默认不显示——每条历史消息底下常驻两个灰按钮，
    读起来就像整屏都是可点的东西。只改透明度，收起时仍可被键盘/程序点中。 */
 .user-actions {
-  /* 悬浮操作不再占行高：原先 4px 外边距 + 22px 按钮把每条用户消息撑高 26px，
-     气泡到回复的可见间距变成 46px（.msgs 的 20px 之外多出一行空气）。 */
   position: absolute;
   top: 100%;
   right: 0;
@@ -362,8 +449,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  /* 20px = 块间 --sp-5：操作条绝对定位在气泡下方，比行距高 1.9px 就会压到下一行
-     （改前 21.9px，实测重叠 -1.9px）。定死 20 后刚好贴住下一行的上沿。 */
+  /* 20px = 块间 --sp-5：操作条绝对定位在气泡下方，超过行距就会压到下一行，
+     定死 20 刚好贴住下一行的上沿。 */
   height: 20px;
   padding: 0 var(--sp-2);
   border: 1px solid var(--border);
@@ -379,7 +466,7 @@
 }
 
 /* 20px 的可见高度低于 24px 最小目标：用伪元素把可点范围抬到 28px，
-   视觉与行距不变（改前实测 56×20，热区 20）。 */
+   视觉与行距不变。 */
 .ghost-btn::before {
   content: '';
   position: absolute;
@@ -401,7 +488,7 @@
 }
 
 /*
- * 用户气泡（F7 修形，形态保留）：底色抬到 --bg-elev 与 turn 正文拉开一档，
+ * 用户气泡：底色抬到 --bg-elev 与 turn 正文拉开一档，
  * 描边收到 hairline + --sh-1 的一档投影，让它是「浮在页面上的一层」而不是一块灰。
  * 上限跟随 --chat-col 放宽（96ch ≈ 宽列下也不失控），80% 由 .msg-row.user 兜住窄窗。
  */
@@ -417,10 +504,15 @@
   background: var(--bg-elev);
   border: 1px solid var(--border);
   color: var(--text);
+  /* 左 3px mint 杠——用户气泡与助手正文
+     材质差太弱时扫读找不到「我说到哪」。mint 在此=品牌识别条（人说的话），
+     不与状态色同行竞争。
+     浅色底白由 令牌层承担（--bg-elev 浅色档= #ffffff），组件不写死。 */
+  border-left: 3px solid var(--accent);
 }
 
 /*
- * #67 M1 就地编辑区：原位替换气泡，宽度语义与 .txt 同档（96ch/80% 由行壳兜住），
+ * 就地编辑区：原位替换气泡，宽度语义与 .txt 同档（96ch/80% 由行壳兜住），
  * 底色用 --bg-field 与 composer 同源——它是「还能改的输入」，不是「已定稿的展示」。
  */
 .edit-box {
@@ -480,8 +572,13 @@
   margin-bottom: 0;
 }
 
+/*
+ * 正文呼吸感（对齐 WorkBuddy 图 3 的疏朗排版）：段/列表/代码块/表格
+ * 的上下间距统一从 sp-2(8) 提到 sp-3(12)，列表项 4→8，标题上缘 20→24。
+ * 原先全套 8px 是「挤成一坨」的直接来源——正文块之间没有层级落差。
+ */
 .md :deep(p) {
-  margin: 0 0 var(--sp-2);
+  margin: 0 0 var(--sp-3);
 }
 
 /* base.css 把 h1-h4 的 margin 归零了，正文标题因此和段落粘连（「项目定位」观感来源）。 */
@@ -489,7 +586,7 @@
 .md :deep(h2),
 .md :deep(h3),
 .md :deep(h4) {
-  margin: var(--sp-5) 0 var(--sp-2);
+  margin: var(--sp-6) 0 var(--sp-3);
   color: var(--text);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-tight);
@@ -511,17 +608,18 @@
 
 .md :deep(ul),
 .md :deep(ol) {
-  /* 与 p / pre / table / blockquote 同为 sp-2：列表原先上 4 下 8，同段正文里缩进块比其它块贴得更近。 */
-  margin: var(--sp-2) 0;
+  /* 与 p / pre / table / blockquote 同步提到 sp-3，列表项间距 4→8——
+     紧凑列表是图 4「挤成一坨」的另一半来源。 */
+  margin: var(--sp-3) 0;
   padding-left: var(--sp-5);
 }
 
 .md :deep(li + li) {
-  margin-top: var(--sp-1);
+  margin-top: var(--sp-2);
 }
 
 .md :deep(blockquote) {
-  margin: var(--sp-2) 0;
+  margin: var(--sp-3) 0;
   padding: 0 0 0 var(--sp-3);
   border-left: 2px solid var(--border-strong);
   color: var(--text-dim);
@@ -557,7 +655,7 @@
 
 .md :deep(pre) {
   max-width: 100%;
-  margin: var(--sp-2) 0;
+  margin: var(--sp-3) 0;
   background: var(--bg-elev);
   padding: var(--sp-3);
   border: 1px solid var(--border-soft);
@@ -575,14 +673,13 @@
 
 /*
  * 代码块容器 + 复制键。
- *
  * 容器只做定位基准：pre 的间距提到容器上，避免 pre 的 margin 和按钮的定位框各算一次。
  * 按钮常驻在注入的 HTML 里，靠透明度收起（pointer-events 一起关），是「有复制入口」和
  * 「默认不抢注意力」两个要求的交点；触屏没有 hover，所以只在 hover 设备上藏。
  */
 .md :deep(.md-code) {
   position: relative;
-  margin: var(--sp-2) 0;
+  margin: var(--sp-3) 0;
 }
 
 .md :deep(.md-code pre) {
@@ -634,7 +731,7 @@
 .md :deep(table) {
   display: block;
   max-width: 100%;
-  margin: var(--sp-2) 0;
+  margin: var(--sp-3) 0;
   overflow-x: auto;
   border-collapse: collapse;
   font-size: var(--fs-base);
@@ -654,9 +751,9 @@
   white-space: nowrap;
 }
 
-/* F20：.crow-label / .crow-pre / .crow-aside / .crow-out / .crow-btn 已收回 CollapsibleRow.css。 */
+/* .crow-label / .crow-pre / .crow-aside / .crow-out / .crow-btn 已收回 CollapsibleRow.css。 */
 
-/* ── G2 文件改动块（changed-files + 可展开 diff）───────────────── */
+/* ── 文件改动块（changed-files + 可展开 diff）───────────────── */
 .msg-files {
   margin-top: var(--sp-2);
   border: 1px solid var(--border-soft);
@@ -762,7 +859,7 @@
   white-space: nowrap;
 }
 
-/* F18：unified 单栏的图例头——先说明 ± 的含义，再给增删计数。 */
+/* unified 单栏的图例头——先说明 ± 的含义，再给增删计数。 */
 .file-diff-legend {
   display: flex;
   gap: var(--sp-3);
@@ -850,7 +947,7 @@
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--live); /* 活体脉冲点迁 --live */
   animation: ts-beat var(--loop-beat) ease-in-out infinite;
 }
 
@@ -867,13 +964,14 @@
 /* dsh `.turnStatus` 原式：品牌色底 + 中段高亮，250% 宽从 100% 扫到 0，1.8s linear */
 .ts-text {
   grid-column: 2;
+  /* 流式渐变字迁 --live（活体指示，非主行动） */
   background: linear-gradient(
     90deg,
-    var(--accent) 0%,
-    var(--accent) 40%,
-    color-mix(in srgb, var(--accent) 50%, var(--text)) 50%,
-    var(--accent) 60%,
-    var(--accent) 100%
+    var(--live) 0%,
+    var(--live) 40%,
+    color-mix(in srgb, var(--live) 50%, var(--text)) 50%,
+    var(--live) 60%,
+    var(--live) 100%
   );
   background-position: 100% 0;
   background-size: 250% 100%;
@@ -937,20 +1035,20 @@
 }
 
 /*
- * 操作行末尾的时刻（dsh `MessageIconActions` 的 clock 位）：它是脚注级信息，
- * 跟按钮同高但更弱、更窄，用 tabular-nums 让上下几轮的数字对得齐。
+ * 操作行末尾的时刻：脚注级信息，跟按钮同高但更弱、更窄，
+ * 用 tabular-nums 让上下几轮的数字对得齐。
  */
 .ta-clock {
   margin-left: var(--sp-1);
-  /* --text-faint 11px 在浅色实测 4.19:1（<4.5）；时间戳是正文级信息，提到
-     --text-dim（浅 5.02 / 深 7.61），弱化层级由字号承担，不靠压对比度。 */
+  /* --text-faint 11px 在浅色对比度不达 4.5:1；时间戳是正文级信息，提到
+     --text-dim，弱化层级由字号承担，不靠压对比度。 */
   color: var(--text-dim);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
 /*
- * 浮现策略照搬 dsh：只在真能 hover 的设备上隐藏，触屏与键盘路径永远可见
+ * 浮现策略：只在真能 hover 的设备上隐藏，触屏与键盘路径永远可见
  * （`opacity:0` 在没有 hover 的设备上等于把按钮删掉）。
  */
 @media (hover: hover) {
@@ -965,7 +1063,7 @@
   }
 }
 
-/* dsh 同款降级：不删渐变，只是把底色铺开、停掉位移（关动画后仍是实色品牌蓝）。 */
+/* 减动效降级：不删渐变，只是把底色铺开、停掉位移（关动画后仍是实色品牌蓝）。 */
 @media (prefers-reduced-motion: reduce) {
   .ts-text {
     animation: none;
@@ -981,20 +1079,18 @@
 }
 
 .cursor {
-  color: var(--accent);
+  color: var(--live); /* 流式光标是活体指示，迁 --live */
   animation: blink var(--loop-blink) steps(2) infinite;
 }
 
 /*
- * 单条 assistant 消息的真实 token 用量（内核 provider 上报）。
- * dsh 的用量入口（.Q51KRG_trigger）是无底色无描边的纯灰小字 + tabular-nums：
- * 它是脚注，套 pill 底色会和正文抢层级。
+ * 单条 assistant 消息的真实 token 用量（内核 provider 上报）：
+ * quiet mono 小字，与轨迹面板 .ctx-line 同族。它是脚注，套 pill 底色会
+ * 和正文抢层级；脚注也是可读文本，字号下限 12px。
  */
-/* per-run receipt（ai-console.md §6）：quiet mono 小字，与轨迹面板 .ctx-line 同族。
-   D-15：脚注也是可读文本，下限 12px。 */
 .msg-usage {
   margin-top: var(--sp-2);
-  /* --text-faint 对 --bg 实测 4.19:1（低于小字 4.5）；用量是数字，读不清等于没有。 */
+  /* --text-faint 对 --bg 低于小字 4.5:1 下限；用量是数字，读不清等于没有。 */
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: var(--fs-sm);
@@ -1023,7 +1119,7 @@
   justify-content: flex-end;
 }
 
-/* ── G5 计划卡（Cursor Plan mode 式先审后做）── */
+/* ── 计划卡（Cursor Plan mode 式先审后做）── */
 .plan-card {
   margin-top: var(--sp-2);
   min-width: 0;
@@ -1199,4 +1295,48 @@
   align-items: flex-end;
   gap: var(--sp-1);
   margin-top: var(--sp-1);
+}
+
+/*
+ * ── 浅色会话列（Codex 口径）───────────────────────────────────
+ * 阅读列翻白后，列内无描边件会白上白隐身，逐件降一档；三档递进：
+ * 白列 → --bg-hover（芯片/气泡）→ --bg（代码块）。深色主题零改动。
+ * 带描边件（头像/sys-note/msg-files/plan 卡/md-copy）靠描边分离，不动。
+ */
+[data-theme='light'] .txt {
+  background: var(--bg-hover);
+}
+
+/* 行内 code 无描边，白列上必须吃 --bg-hover 才看得见。 */
+[data-theme='light'] .md :deep(code) {
+  background: var(--bg-hover);
+}
+
+/* 代码块比白列深两档（--bg），border-soft 保留——三档递进的底档。 */
+[data-theme='light'] .md :deep(pre) {
+  background: var(--bg);
+}
+
+[data-theme='light'] .md :deep(th) {
+  background: var(--bg-hover);
+}
+
+[data-theme='light'] .empty-icon {
+  background: var(--bg-hover);
+}
+
+/* 心跳环实底是为了盖住 turn 竖线：白列上底色必须跟列一致，否则灰斑露馅。 */
+[data-theme='light'] .ts-ic {
+  background: var(--bg-panel);
+}
+
+/* 中性 sys-note：白列上白底+soft 描边会隐身，降到 --bg-hover 档。
+   error/warn 档吃语义 tint，不受影响。 */
+[data-theme='light'] .sys-note {
+  background: var(--bg-hover);
+}
+
+/* 文件改动块：同上降到 --bg-hover；内部 diff 体吃 --bg 仍深一档。 */
+[data-theme='light'] .msg-files {
+  background: var(--bg-hover);
 }

@@ -1,6 +1,5 @@
 /**
  * 设计令牌与全局基底。
- *
  * 配色/排版严格遵循工作台暗色主题：极深背景、略 elevated 的卡片、
  * 低对比边框、统一的蓝色强调色，避免此前偏冷的青蓝。
  */
@@ -30,11 +29,19 @@
      低于小字 4.5:1 门槛；提到 #949494 后三档底都过线，与 --text-dim 仍差 17 级。 */
   --text-faint: #949494;
 
-  /* 强调与状态（primary #2563eb 来自参考仓按钮规范） */
-  --accent: #2563eb;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.14);
-  --accent-dim: rgba(37, 99, 235, 0.08);
+  /* 强调与状态（mint 系，对齐 ag-ui Dojo） */
+  /* Dojo 同系 mint：暗底用亮档 mint-400，墨色字保证对比；浅底用深档 #1b936f。 */
+  /* mint 从此只服务「主行动」（新建/发送/保存/
+     选中强调），运行与等待这类「活体状态」一律改吃 --live。两色相邻互认不了的病
+     在这里根治。 */
+  --accent: #85e0ce;
+  --accent-ink: #010507;
+  --accent-soft: rgba(133, 224, 206, 0.16);
+  --accent-dim: rgba(133, 224, 206, 0.08);
+  /* 活体色：进行/等待专用，取用量色板 --uc-2 同档，零新色相引入。 */
+  --live: #9db8ff;
+  --live-soft: rgba(157, 184, 255, 0.16);
+  --live-dim: rgba(157, 184, 255, 0.08);
   --danger: #ff5f5f;
   --danger-soft: rgba(255, 95, 95, 0.14);
   --ok: #3dd96c;
@@ -43,6 +50,23 @@
   --warn-soft: rgba(255, 184, 77, 0.16);
   /* warn 作正文墨色时的可读值：暗色下与 --warn 同值（对 #1a1a1a 约 8:1）。 */
   --warn-ink: #ffb84d;
+
+  /*
+   * 导航气泡（提问刻度 hover 预览）：深色主题取一档浮层底（比 --bg-elev 再亮，
+   * 与正文区分）配主墨字；浅色主题反转成墨底亮字——参考形态是「深色气泡压在
+   * 浅页面上」。两主题各给一对，组件内不写死色值。
+   */
+  --tip-bg: #3a3a3a;
+  --tip-fg: var(--text);
+
+  /* 用量图表分类色板（轨迹「用量」donut/图例，6 档循环）。
+     暗底用亮档、浅底用深档，保证各自面板底上的可读对比。 */
+  --uc-0: #85e0ce;
+  --uc-1: #ffb84d;
+  --uc-2: #9db8ff;
+  --uc-3: #ff9db8;
+  --uc-4: #c3a6ff;
+  --uc-5: #7fd97f;
 
   /* 圆角体系（Shape Lock，只有 4/8/12/16 + 圆形五档）：
      小按钮/标签 --r-sm，行内控件/输入 --r，卡片 --r-lg，气泡/弹窗 --r-xl。 */
@@ -118,11 +142,15 @@
   /*
    * 对话内容列宽（消息流与输入框共用同一条列）：两者必须等宽——
    * 气泡边缘和 composer 浮卡边缘在同一条竖直线上，视线不用错位跳接。
-   * 历史上曾把 composer 单独收窄（--composer-col）而让消息列铺满，2026-11-22
+   * 历史上曾把 composer 单独收窄（--composer-col）而让消息列铺满，
    * 用户明确推翻：「对话宽度应该跟输入框宽度一样宽」，列宽统一回归单一令牌。
    * 96ch 的 .txt 上限继续兜住超宽屏的行长。
    */
-  --chat-col: clamp(480px, 56vw, 760px);
+  /* 封顶 760→920：1440+ 屏中栏 ~1000px 时两侧各白扔 120px，
+     报告类长文读行宽不够。比例 56→64vw 让窄中栏也多吃一点。
+     vw 基数是整窗：右栏常驻 380–560，对话列实际 = 64vw − 右栏宽 − 侧栏宽，
+     1688 屏下 920 封顶只落到 ~700。系数 78vw 才让常用档吃到 920。 */
+  --chat-col: clamp(480px, 78vw, 920px);
 
   /* 落地页卡片宽：hero 不是消息流，不需要与 composer 对齐；WorkBuddy 式居中窄卡。 */
   --hero-col: clamp(480px, 62vw, 720px);
@@ -134,17 +162,17 @@
    */
   --chat-pad: max(var(--sp-4), calc((100% - var(--chat-col)) / 2));
 
-  /* turn 统一栅格（F3）：26px icon rail + 内容列 + 右槽（时长/操作） */
+  /* turn 统一栅格：26px icon rail + 内容列 + 右槽（时长/操作） */
   --rail: 26px;
   --turn-grid: var(--rail) minmax(0, 1fr) auto;
   /*
-   * 无右槽的行用两列：三列版在右槽为空时仍吃掉一个 column-gap（实测少 8px，
-   * 正文列 678 → 686）。只有真的要在行尾放计时/操作时才用 --turn-grid。
+   * 无右槽的行用两列：三列版在右槽为空时仍吃掉一个 column-gap，
+   * 正文列会白胖 8px。只有真的要在行尾放计时/操作时才用 --turn-grid。
    */
   --turn-grid-2: var(--rail) minmax(0, 1fr);
 
   /*
-   * 右列常驻宽（F1，ai-console.md §8）：对话壳 grid 的第二轨。
+   * 右列常驻宽：对话壳 grid 的第二轨。
    * 专家团/多 agent 的流水线（RunGraph、AgentLanes 分道）要横向铺开，
    * 320–380 档把节点图压成竖排长链，读不出并行关系：下限抬到 380、
    * 比例 26vw→34vw、上限 380→560（1920 屏封 560，不再吃满中栏）。
@@ -170,6 +198,17 @@
    * 各页不得再各自写 padding 数值，否则同一层级元素尺寸会分叉。
    */
   --page-max: 1280px;
+  /*
+   * 页面壳按语义选档、统一居中，档内边线对齐、档间中轴对齐：
+   * --col-read 阅读列 880：收件箱 · 插件 · 项目
+   * --col-grid 栅格列 1120：能力中心 · 模型 · 项目工作台
+   * --page-max 通用列 1280：资料库
+   * --col-form 表单列 720：新模型 · 团队 · 指令预算双列栅格
+   * 工具类 .col-read/.col-grid/.col-form 见 ui-kit。
+   */
+  --col-read: 880px;
+  --col-grid: 1120px;
+  --col-form: 720px;
   --page-x: clamp(20px, 3vw, 32px);
   --page-y: clamp(24px, 4vh, 40px);
   --page-bottom: clamp(32px, 6vh, 64px);
@@ -220,57 +259,90 @@
   --fg-dim: var(--text-dim);
   --bg-soft: var(--bg-hover);
 
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Mono CJK SC', monospace;
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  /* Dojo 背景光晕：落地页 .hero-bg / .hero-glow 用径向渐变复刻「模糊彩圆」，
+     两主题各给一组色值；transparent 收尾保证边缘无硬圈。 */
+  --glow-orange: rgba(255, 172, 77, 0.16);
+  --glow-lilac: rgba(190, 194, 255, 0.3);
+  --glow-mint: rgba(133, 224, 206, 0.2);
+  --glow-yellow: rgba(255, 243, 136, 0.24);
+
+  --mono: 'Spline Sans Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Mono CJK SC', monospace;
+  /* 字体栈前置 ag-ui Dojo 的 Plus Jakarta Sans：本机已装即用，未装静默回退系统栈。
+     离线桌面应用不引网络字体（ponytail: 零依赖换取字形近似）。 */
+  --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
+/*
+ * 浅色主题 —— 对齐 ag-ui Dojo 的 CopilotCloud palette（apps/dojo/src/app/globals.css）。
+ * 关键差别：底色带一点紫的暖灰，描边走 lilac 冷灰，强调色 mint 深绿（#1b936f /
+ * text-details），这是 Dojo 界面的辨识色。
+ * 页底 #dedee9 → #e4e4ec 加深一档，浮层统一纯白，
+ * --bg-panel 并入白档——「地/浮」两层肉眼可辨，中间面板档废除（暗色仍保三档）。
+ * --bg-active 原 #e5e7fd 压新页底只差 3 级，选中态会隐身——加深到 #d8d8e4 保阶。
+ */
 [data-theme='light'] {
   color-scheme: light;
 
-  /*
-   * 浅色系明度阶：页面底 < 面板 < 浮层，逐级 *变亮*（与暗色阶方向一致）。
-   * 旧值把 --bg 设成近纯白（#f6f7f9）、把 --bg-elev 设成比页面更暗的灰，
-   * 于是「白页 + 灰气泡 + 白卡片」层级倒置、边界互相吃掉；这里冷灰打底、
-   * 浮层才用纯白，卡片/描边靠 rgba 冷灰蓝边界 + 阴影分层。
-   */
-  --bg: #eceff3;
-  --bg-panel: #f6f8fa;
-  --bg-elev: #ffffff;
-  --bg-hover: #e4e8ee;
-  --bg-active: #dae0e8;
-  --border: rgba(35, 39, 47, 0.1);
-  --border-strong: rgba(35, 39, 47, 0.18);
-  --border-soft: rgba(35, 39, 47, 0.06);
+  /* 浅灰族中性化：旧档带紫偏（#e4e4ec 系），白侧栏/白卡压脏紫底上读成「发灰发洗」。
+     页底取中性冷灰，白卡浮其上层次才干净。faint 档对白底 ≥4.5:1。 */
+  --bg: #edeef2; /* 页底 */
+  --bg-panel: #ffffff; /* 浮层档并入白 */
+  --bg-elev: #ffffff; /* surface-container */
+  --bg-hover: #f2f3f6;
+  --bg-active: #e3e5ea; /* 选中档 */
+  --border: #dcdfe6; /* palette-border-container */
+  --border-strong: #a9aeb8;
+  --border-soft: #e9ebf0;
 
-  /* 中性色与暗色块同冷暖（低饱和、微冷），避免浅色下灰字偏蓝 */
-  --text: #1a1d21;
-  --text-dim: #5f6672;
-  /* 弱化墨也要读得清：#666c78 对页面底 #eceff3 约 4.57:1，过 AA 小字门槛；
-     原 #6b7280 只到 4.19:1。与 --text-dim #5f6672 仍留一档明度差。 */
-  --text-faint: #666c78;
+  --text: #101318;
+  --text-dim: #54595f;
+  --text-faint: #6d7278;
 
-  --accent: #2563eb;
+  /* 强调：mint 深绿（Dojo text-details / progressBarFull）——冷灰底上的一点暖色 */
+  --accent: #1b936f;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.1);
-  --accent-dim: rgba(37, 99, 235, 0.06);
+  --accent-soft: rgba(133, 224, 206, 0.3); /* mint-40030 */
+  --accent-dim: rgba(133, 224, 206, 0.16);
+  /* 活体色浅档：与 --uc-2 浅档同值，白浮层上 ≥4.5:1。 */
+  --live: #4a6fd8;
+  --live-soft: rgba(74, 111, 216, 0.14);
+  --live-dim: rgba(74, 111, 216, 0.08);
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.1);
   --ok: #16a34a;
   --ok-soft: rgba(22, 163, 74, 0.1);
-  --warn: #d97706;
-  --warn-soft: rgba(217, 119, 6, 0.1);
-  /* 浅色下 --warn 对 --bg 只有 2.75:1，只够做图标；小于 18px 的文字用这一档（5.0:1）。 */
+  --warn: #c2740a;
+  --warn-soft: rgba(255, 172, 77, 0.18); /* orange-40020 */
   --warn-ink: #8f5a00;
 
-  --bg-sunken: #eef1f5;
+  /* 导航气泡浅档：墨底亮字（参考形态——深色气泡压在浅页面上）。 */
+  --tip-bg: #2a2a2e;
+  --tip-fg: #f4f4f6;
+
+  /* 用量图表分类色板浅档（白/浅灰底上的可读深档）。 */
+  --uc-0: #1b936f;
+  --uc-1: #c2740a;
+  --uc-2: #4a6fd8;
+  --uc-3: #d84a7f;
+  --uc-4: #7a4ad8;
+  --uc-5: #2f9e44;
+
+  --bg-sunken: #f7f8fa;
   --bg-field: #ffffff;
   --stroke-field: 1px solid var(--border-strong);
 
-  --sh-1: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --sh-2: 0 0 0 1px var(--border), 0 12px 32px rgba(16, 24, 40, 0.12);
-  --sh-card: 0 6px 22px rgba(16, 24, 40, 0.07);
-  --sh-mascot: 0 14px 26px rgba(16, 24, 40, 0.12);
+  /* elevation：极浅、大扩散、无硬边（墨偏中性，随灰族去紫） */
+  --sh-1: 0 1px 3px rgba(16, 19, 24, 0.08);
+  --sh-2: 0 0 0 1px var(--border), 0 16px 24px -8px rgba(16, 19, 24, 0.12);
+  --sh-card: 0 6px 6px -2px rgba(16, 19, 24, 0.08);
+  --sh-mascot: 0 14px 26px rgba(16, 19, 24, 0.14);
+
+  /* 浅底光晕：暖橙 + 淡紫 + mint + 淡黄，与 Dojo viewer-layout 的模糊彩圆同色系。 */
+  --glow-orange: rgba(255, 172, 77, 0.2);
+  --glow-lilac: rgba(190, 194, 255, 0.35);
+  --glow-mint: rgba(133, 224, 206, 0.22);
+  --glow-yellow: rgba(255, 243, 136, 0.28);
 }
 
 * {
@@ -424,18 +496,10 @@ pre {
 }
 
 /*
- * 滚动条：只给标准属性，不给 `::-webkit-scrollbar` 全局定制。
- * WebKit 一旦检测到自定义滚动条样式，就从原生 overlay（滚动时才浮现、自动淡出）
- * 切换成经典常显灰条——旧写法 `*::-webkit-scrollbar { width: 10px }` 正是
- * 「原生的那种滚动条」的直接来源，已删。
- * - WKWebView（macOS 应用本体）：不支持标准属性 → 走原生 overlay；
- * - Chrome / Firefox（预览与巡检）：thin 细条 + 主题色 thumb，常显但克制。
- * 局部隐藏（页签条等横向溢出容器）仍用各自的 scrollbar-width: none。
+ * 滚动条视觉不由 CSS 承担：WKWebView 对 ::-webkit-scrollbar 与标准属性双双免疫
+ * （真机三轮判退实证），统一走 scrollbar-hide.css 隐藏原生条 + overlayScroll.ts
+ * 的 DOM 浮条接管。局部 scrollbar-width:none 是刻意隐藏，保留。
  */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-}
 
 /* 三态之加载态统一走 ui-kit.css 的 .sk-list / .sk-card 骨架，不再保留一行文字占位。 */
 
@@ -456,8 +520,8 @@ pre {
   background: var(--bg-active);
 }
 
-/* D-16：交互元素命中区下限 44×44。视觉尺寸不变，用透明伪元素把可点区域
-   撑到 --hit；实测以 elementFromPoint 覆盖 44×44 四角是否命中本元素为准。 */
+/* 交互元素命中区下限 44×44。视觉尺寸不变，用透明伪元素把可点区域
+   撑到 --hit。 */
 :where(
   .app-btn,
   .nav-item,

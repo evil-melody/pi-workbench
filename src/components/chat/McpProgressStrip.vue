@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 /**
- * #66 M8：MCP 加载进度条（对话流临时条）。
- *
+ * MCP 加载进度条（对话流临时条）。
  * 数据源是连接器握手态（connectors_list 轮询），不是消息流——所以它
  * 不落历史、不进 MessageList，全就绪后自动消失。WorkBuddy 语义：
  * 「正在连接 N/总数」→ 展开按已连/未连分组 → 「所有 MCP 服务已就绪」。
- *
  * 后端 discovering 是同步握手的瞬时态（spawn_and_register 几十毫秒），
  * 快握手时这条可能一闪而过甚至不出现——这是诚实行为，不是缺陷；
  * 慢启动（stdio 冷进程、多连接器）时它就是用户唯一能看到进度的地方。
@@ -58,11 +56,11 @@ async function poll() {
     phase.value = 'connecting'
     return
   }
-  // 握手收敛：有离线给失败汇总（不自动消失——那是需要用户处理的状态），
+  // 握手收敛：有离线给失败汇总，
   // 全就绪给成功条（驻留后消失，临时条的使命到此结束）。
   phase.value = broken().length ? 'failed' : 'done'
   stopTimers()
-  // failed 不自动消失（需要用户去连接器面板处理）；done 是临时条，读完就走。
+  // failed 不自动消失；done 是临时条，读完就走。
   if (phase.value === 'done') hideTimer = setTimeout(() => (phase.value = 'idle'), DONE_LINGER_MS)
 }
 

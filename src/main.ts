@@ -7,8 +7,10 @@ import './styles/base.css'
 import './styles/ui-kit.css'
 import './styles/buttons.css'
 import './styles/agent-ops.css'
+import './styles/scrollbar-hide.css'
 
 import { installWebLogBridge } from './composables/useWebLog'
+import { initOverlayScrollbars } from './composables/overlayScroll'
 
 // 首屏同步定主题与语言，避免加载瞬间闪一下反色或中文。
 initTheme()
@@ -17,3 +19,5 @@ initLocale()
 installWebLogBridge()
 
 createApp(App).use(router).use(i18n).mount('#app')
+// 浮条引擎要在 #app 落地后才能扫到滚动容器。
+initOverlayScrollbars()

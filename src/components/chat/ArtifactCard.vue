@@ -12,7 +12,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [Artifact]
-  /** #66 M9：hover 快捷「添加到对话」——把产物路径摘成引用，不用先开预览。 */
+  /** hover 快捷「添加到对话」——把产物路径摘成引用，不用先开预览。 */
   quote: [Artifact]
 }>()
 

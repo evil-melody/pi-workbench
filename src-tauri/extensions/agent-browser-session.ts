@@ -68,6 +68,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'browser_open',
     label: '浏览器打开网页',
+    promptSnippet: '在用户真实浏览器中打开一个网址',
     description: '在用户真实浏览器中打开一个网址（桌面 agent 的外部跳转）',
     parameters: {
       type: 'object',
@@ -91,6 +92,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'browser_fetch',
     label: '浏览器抓取页面',
+    promptSnippet: '抓取网页 HTML 正文（HTTP GET，不做 JS 渲染）',
     description: '抓取网页 HTML 正文（HTTP GET，不做 JS 渲染），用于读取公开页面内容',
     parameters: {
       type: 'object',
@@ -123,6 +125,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'browser_screenshot',
     label: '浏览器截图',
+    promptSnippet: '用本机 chromium 无头截图某个网址',
     description: '用本机 chromium 无头截图（需本机有 chromium/chrome；否则如实报能力不可用）',
     parameters: {
       type: 'object',

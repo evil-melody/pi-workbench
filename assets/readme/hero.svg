@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Pi Workbench — 以 Pi 为唯一内核的 Agent 桌面工作台</title>
+  <desc id="hero-desc">Tauri 2 桌面应用：流式对话之外，把项目、资料库、专家、团队、技能、连接器与记忆做成可管理的一等公民；能力以 Pi extension 插件化接入，同一份状态既是模型可调用的工具，也是人可直接管理的界面。</desc>
+
+  <defs>
+    <linearGradient id="accGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#85E0CE"/>
+      <stop offset="1" stop-color="#B4EEDF"/>
+    </linearGradient>
+    <clipPath id="winClip"><rect x="640" y="48" width="496" height="244" rx="14"/></clipPath>
+  </defs>
+
+  <rect width="1200" height="340" rx="24" fill="#121212"/>
+  <rect x="0.5" y="0.5" width="1199" height="339" rx="23.5" fill="none" stroke="#2E2E3A"/>
+
+  <!-- ===== 左：标题区 ===== -->
+  <g transform="translate(64 56)">
+    <text x="0" y="14" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#85E0CE" letter-spacing="3">TAURI 2 · VUE 3 · PI RPC</text>
+
+    <text x="-2" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="82" font-weight="800" fill="#ECEAF2">Pi<tspan fill="url(#accGrad)">Workbench</tspan></text>
+
+    <text x="0" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="26" font-weight="600" fill="#ECEAF2">把 Agent 全家桶管起来的桌面工作台</text>
+
+    <text x="0" y="182" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#A8A6B8">流式对话 · 专家团队调度 · 记忆与收件箱 · extension 插件化</text>
+
+    <!-- 能力 chips（motif：一等公民） -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="17" fill="#C9C7D6">
+      <g transform="translate(0 212)">
+        <rect width="78" height="38" rx="19" fill="#1C1C24" stroke="#2E2E3A"/>
+        <circle cx="22" cy="19" r="6" fill="#85E0CE"/>
+        <text x="36" y="25">专家</text>
+      </g>
+      <g transform="translate(84 212)">
+        <rect width="78" height="38" rx="19" fill="#1C1C24" stroke="#2E2E3A"/>
+        <circle cx="22" cy="19" r="6" fill="#9DB8FF"/>
+        <text x="36" y="25">团队</text>
+      </g>
+      <g transform="translate(168 212)">
+        <rect width="78" height="38" rx="19" fill="#1C1C24" stroke="#2E2E3A"/>
+        <circle cx="22" cy="19" r="6" fill="#FFB84D"/>
+        <text x="36" y="25">记忆</text>
+      </g>
+      <g transform="translate(252 212)">
+        <rect width="92" height="38" rx="19" fill="#1C1C24" stroke="#2E2E3A"/>
+        <circle cx="22" cy="19" r="6" fill="#FF5F5F"/>
+        <text x="36" y="25">收件箱</text>
+      </g>
+      <g transform="translate(350 212)">
+        <rect width="92" height="38" rx="19" fill="#1C1C24" stroke="#2E2E3A"/>
+        <circle cx="22" cy="19" r="6" fill="#DBDBE5"/>
+        <text x="36" y="25">连接器</text>
+      </g>
+      <g transform="translate(448 212)">
+        <rect width="112" height="38" rx="19" fill="rgba(133,224,206,0.14)" stroke="rgba(133,224,206,0.5)"/>
+        <text x="20" y="25" fill="#85E0CE">唯一内核 Pi</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===== 右：真实界面结构示意（侧栏 + 消息流轮次头 + 派遣卡 + composer） ===== -->
+  <g clip-path="url(#winClip)">
+    <rect x="640" y="48" width="496" height="244" fill="#16161C"/>
+
+    <!-- 侧栏：五行走形 -->
+    <rect x="640" y="48" width="108" height="244" fill="#1A1A22"/>
+    <rect x="652" y="64" width="84" height="10" rx="5" fill="#3A3A48"/>
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#A8A6B8">
+      <rect x="648" y="92" width="92" height="18" rx="6" fill="rgba(133,224,206,0.14)"/>
+      <text x="656" y="104" fill="#85E0CE">对话</text>
+      <text x="656" y="126">收件箱</text>
+      <circle cx="726" cy="122" r="6" fill="#FF5F5F"/>
+      <text x="723" y="125" font-size="8" fill="#121212">2</text>
+      <text x="656" y="148">插件</text>
+      <text x="656" y="170">能力</text>
+      <text x="656" y="192">资料库</text>
+    </g>
+    <rect x="648" y="212" width="92" height="1" fill="#2E2E3A"/>
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#7A7888">
+      <text x="656" y="232">项目和任务</text>
+      <text x="664" y="254">pi-workbench</text>
+    </g>
+
+    <!-- 主区：用户气泡 -->
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11" fill="#ECEAF2">
+      <rect x="856" y="66" width="262" height="34" rx="10" fill="#1C1C24" stroke="#85E0CE" stroke-width="0.5"/>
+      <rect x="856" y="66" width="3" height="34" fill="#85E0CE"/>
+      <text x="870" y="80">派前端团队重构轨迹面板，</text>
+      <text x="870" y="94">补上视觉回归锁</text>
+    </g>
+
+    <!-- 轮次收口头：状态点词 -->
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10">
+      <circle cx="772" cy="122" r="4" fill="#9DB8FF"/>
+      <text x="784" y="126" fill="#A8A6B8">进行中 · 3 步工具调用</text>
+      <text x="1094" y="126" fill="#5A5868" text-anchor="end">16:02</text>
+    </g>
+
+    <!-- 派遣卡：一运行一行总账 -->
+    <rect x="764" y="138" width="354" height="72" rx="10" fill="#1C1C24" stroke="#2E2E3A"/>
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10">
+      <text x="778" y="158" fill="#ECEAF2">前端专家团 · 2 位</text>
+      <rect x="884" y="148" width="40" height="14" rx="7" fill="rgba(157,184,255,0.16)"/>
+      <text x="892" y="158" fill="#9DB8FF">顺序</text>
+      <circle cx="1082" cy="155" r="4" fill="#9DB8FF"/>
+      <text x="1094" y="158" fill="#9DB8FF">执行中</text>
+      <circle cx="784" cy="180" r="3.5" fill="#3DD96C"/>
+      <text x="794" y="183" fill="#A8A6B8">架构师 · 产出 1m30s</text>
+      <circle cx="784" cy="198" r="3.5" fill="#9DB8FF"/>
+      <text x="794" y="201" fill="#A8A6B8">实现者 · 执行中 2m10s</text>
+      <text x="1106" y="201" fill="#5A5868" text-anchor="end">1 完成 · 1 执行中</text>
+    </g>
+
+    <!-- 流式行：脉冲点 +  shimmer 字 -->
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10">
+      <circle cx="772" cy="226" r="4" fill="#9DB8FF"/>
+      <text x="784" y="229" fill="#7A7888">正在处理本轮…</text>
+    </g>
+
+    <!-- composer 卡 -->
+    <rect x="764" y="240" width="354" height="42" rx="12" fill="#1C1C24" stroke="#3A3A48"/>
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#5A5868">
+      <text x="778" y="258">给 Pi 下达任务…</text>
+      <rect x="778" y="266" width="52" height="10" rx="5" fill="#26262E"/>
+      <text x="784" y="274" fill="#7A7888" font-size="8">工作目录</text>
+      <rect x="1082" y="262" width="22" height="14" rx="7" fill="#85E0CE"/>
+      <text x="1089" y="272" fill="#121212" font-size="9">↑</text>
+    </g>
+  </g>
+  <rect x="640.5" y="48.5" width="495" height="243" rx="13.5" fill="none" stroke="#2E2E3A"/>
+</svg>

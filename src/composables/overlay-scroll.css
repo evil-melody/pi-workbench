@@ -1,0 +1,26 @@
+/* overlay 滚动条浮条：fixed 贴容器右缘，静止淡出，拖拽可滚。 */
+.pi-osb {
+  position: fixed;
+  z-index: 9999;
+  width: 5px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease);
+  touch-action: none;
+  user-select: none;
+}
+
+/* 淡档必须远离原生 legacy 条的实心观感（12px+轨道），否则被误判成系统条。 */
+.pi-osb.on {
+  opacity: 0.45;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+
+  .pi-osb.on:hover {
+    opacity: 0.85;
+  }
+}

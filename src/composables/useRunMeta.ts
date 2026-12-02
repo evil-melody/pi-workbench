@@ -3,12 +3,10 @@ import { ref } from 'vue'
 
 /**
  * 运行记录元数据（run_meta sidecar）的前端封装。
- *
  * 后端契约（src-tauri 并行开发中，前端按契约调用）：
  * - `run_meta_list` → RunMetaEntry[]：全量 sidecar 记录
  * - `run_meta_update({ cwd, index, patch })` → RunMetaEntry[]：单条打补丁，
- *   返回合并后的全量 entries（前端直接本地刷新，不再回头 list）
- *
+ * 返回合并后的全量 entries（前端直接本地刷新，不再回头 list）
  * 这里不合并 journal 段数据（那是 listRunHistory 的职责），只维护
  * pinned/title/archived/deleted 四个标记位。
  */

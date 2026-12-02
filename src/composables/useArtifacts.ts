@@ -112,7 +112,7 @@ export function readArtifact(
   return invoke<ArtifactContent>('artifacts_read', { root, path: artifact.path })
 }
 
-/** 只有这几类走字节流预览，其余走文本。与后端 `artifacts::is_stream_kind` 对应。 */
+/** 只有这几类走字节流预览，其余走文本。与后端 `artifacts:is_stream_kind` 对应。 */
 export function isOfficeKind(kind: ArtifactKind): boolean {
   return kind === 'docx' || kind === 'xlsx' || kind === 'pptx' || kind === 'pdf'
 }
@@ -124,9 +124,8 @@ export async function openExternal(path: string): Promise<void> {
 }
 
 /**
- * #66 M9「保存到本地」：系统保存对话框选去向 → 后端拷字节落盘。
- *
- * 与 attachment_add（用户文件 → 托管目录）方向相反：这是项目产物 → 用户指定位置。
+ * 「保存到本地」：系统保存对话框选去向 → 后端拷字节落盘。
+ * 与 attachment_add方向相反：这是项目产物 → 用户指定位置。
  * 返回去向路径；用户取消对话框返回 null，不抛错——取消不是失败。
  */
 export async function saveArtifactAs(artifact: Artifact): Promise<string | null> {

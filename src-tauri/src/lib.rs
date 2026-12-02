@@ -1,3 +1,11 @@
+//! Tauri 桥层入口。
+//!
+//! `#![deny(dead_code)]`：死代码不是「以后可能用到」，而是**链路断裂的信号**——
+//! 出现过「后端有出口函数但前端绕过自己拼」「合成通道删了调用方忘了删工具」的
+//! 情况，warning 级别下直接被构建日志淹没（用户实测反馈：警告刷屏）。升为硬错后，
+//! 任何无调用方的项必须在提交前处置：接回调用点、cfg(test) 标明测试专用、或删除。
+#![deny(dead_code)]
+
 mod agent_ops;
 mod agent_style;
 mod artifacts;
@@ -83,8 +91,32 @@ fn window_set_theme(app: tauri::AppHandle, theme: String) {
     }
 }
 
+/// macOS：把本应用的系统滚动条强制切成 overlay（滚动时才显）。
+///
+/// legacy 常显模式（接鼠标且 `AppleShowScrollBars` 未设）下，WKWebView 会
+/// 无视一切滚动条 CSS 强制绘制 9px 系统条（WebKit bug 239437），与
+/// `styles/scrollbar-hide.css` + 浮条接管方案并存成双滚动条。写
+/// `AppleShowScrollBars = "WhenScrolling"` 到本应用持久域（搜索列表里
+/// 应用域优先于 NSGlobalDomain），只影响本进程，不动系统偏好。
+/// 必须在 WebView 创建前执行——放在 `run()` 最前，早于 Builder 与 AppKit 启动。
+#[cfg(target_os = "macos")]
+fn force_overlay_scrollbars() {
+    use objc2_foundation::{ns_string, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    // SAFETY: 值是 NSString，与 AppleShowScrollBars 的字符串语义一致；
+    // NSUserDefaults 单例线程安全（objc2-foundation 显式 impl Send + Sync）。
+    unsafe {
+        defaults.setObject_forKey(
+            Some(ns_string!("WhenScrolling")),
+            ns_string!("AppleShowScrollBars"),
+        );
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    force_overlay_scrollbars();
     tauri::Builder::default()
         // 单实例必须最先注册：驻留后台时第二次启动只聚焦已有窗口，
         // 避免两个进程各自跑一个调度器、同时写同一份主动任务账本。
@@ -156,6 +188,10 @@ pub fn run() {
             // 这样 dev 和 prod 的读取位置一致，也不会因应用包只读导致安装失败。
             if let Err(e) = extensions::seed_defaults(&handle) {
                 eprintln!("扩展默认文件同步失败: {}", e);
+            }
+            // 专家 / 专家团 / 技能随包分发，首次启动落到 app_config_dir。
+            if let Err(e) = extensions::seed_assets(&handle) {
+                eprintln!("内置资源种子同步失败: {}", e);
             }
             mark("library+ext-seed");
             // 能力清单与版本自检只产出日志，不参与任何运行时决策。
@@ -243,6 +279,7 @@ pub fn run() {
             projects::project_unarchive,
             projects::project_set_active,
             projects::project_set_path,
+            projects::workspace_scratch_create,
             projects::project_active,
             projects::project_update_config,
             projects::project_add_work_item,
@@ -331,6 +368,7 @@ pub fn run() {
             models::settings_load,
             models::settings_save,
             models::settings_test_model,
+            models::catalog_fetch,
             local_engine::local_engine_probe,
             local_engine::local_engine_status,
             local_engine::local_engine_start,
@@ -360,6 +398,7 @@ pub fn run() {
             agent_ops::agent_team_update,
             agent_ops::agent_team_delete,
             agent_ops::agent_team_cancel,
+            agent_ops::agent_team_steer,
             agent_ops::agent_team_gates,
             agent_ops::agent_team_gate_decide,
             agent_ops::agent_memory_store,

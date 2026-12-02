@@ -5,7 +5,6 @@ import { IN_TAURI } from './usePi'
 
 /**
  * `pi://event` 的面板侧订阅：保留一个定长环形缓冲，并把原始记录折算成视图行。
- *
  * 与 `usePi()` 分开订阅同一个事件：一个管消息列表，一个管轨迹/浏览器面板，
  * 两边互不阻塞；缓冲上限固定，长时间运行不会涨内存。
  */
@@ -74,7 +73,6 @@ export type PiEventStream = ReturnType<typeof usePiEvents>
 
 /**
  * 会话页共享的事件流注入键。
- *
  * 面板分散在左右两栏，各自 `usePiEvents()` 会各自建一条监听（同一事件被
  * 消费两次），故在 ChatView 建一个实例注入下去，保证只有一条订阅、一份缓冲。
  */

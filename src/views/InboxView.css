@@ -8,8 +8,8 @@
   min-height: 0;
   overflow: auto;
   padding: var(--page-y) var(--page-x) var(--page-bottom);
-  /* 页面壳定律：内容列统一封顶 --page-max 居中。 */
-  max-width: var(--page-max);
+  /* 阅读列封顶居中，同档页边线对齐。 */
+  max-width: var(--col-read);
   margin: 0 auto;
   color: var(--text);
   background: var(--bg);
@@ -112,12 +112,33 @@
 
 /* 错误态统一由 ui-kit.css 的 .state-error 提供（唯一实现）。 */
 
-/* 一屏两块面板：列表是容器内的行，不再逐行套卡片；空态收成一行，不再撑满 180px。 */
+/* 两区语义不同：产物是结果，带卡底；计划是配置，去卡底、整区压灰一档。
+   空态收成一行。 */
 .ib-panel {
   margin-bottom: var(--sp-6);
   border: var(--stroke);
   border-radius: var(--r-lg);
   background: var(--bg-elev);
+  overflow: hidden;
+}
+
+.ib-panel[data-zone='jobs'] {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0.88;
+}
+
+.ib-panel[data-zone='jobs'] .ib-panel-head {
+  height: 36px;
+  border-bottom: none;
+  padding: 0 var(--sp-1);
+}
+
+/* 计划列表自带描边框，替代整区卡底——框住行表但不抬高为「主区」。 */
+.ib-panel[data-zone='jobs'] .ib-jobs {
+  border: var(--stroke);
+  border-radius: var(--r-lg);
   overflow: hidden;
 }
 
@@ -232,16 +253,31 @@
 
 .ib-item-body {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: var(--sp-1) 0 0;
+  margin: 3px 0 0;
   color: var(--text-dim);
-  font-size: var(--fs-base);
+  font-size: var(--fs-sm);
   line-height: var(--lh-body);
   white-space: pre-wrap;
-  /* 摘要两行封顶且占满两行：同一列表里行高恒定，视线可以顺着左缘扫。 */
-  min-height: calc(2em * var(--lh-body));
+  /* 摘要单行封顶：行高恒定（板 row-desc 同款），视线顺左缘扫不被两行卡打断。 */
+  min-height: calc(1em * var(--lh-body));
+}
+
+/* 坏事第一眼可见：失败行的原因与标题同吃 danger 墨。 */
+.ib-item.failure .ib-item-body {
+  color: var(--danger);
+}
+
+/* 补跑键带文字（板「↻ 补跑」sm secondary），纯图标键找不到处置出口。
+   align-self 防被行 stretch 拉高。 */
+.ib-rerun {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  align-self: center;
 }
 
 .ib-job {
@@ -249,7 +285,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
+  /* 配置区行压档：纵向 sp-2，贴近板 52 行高。 */
+  padding: var(--sp-2) var(--sp-4);
   background: transparent;
 }
 
@@ -279,29 +316,10 @@
   font-weight: var(--fw-medium);
 }
 
+/* 状态胶囊：形状与色调全走基座 .st.t-*，
+   pending 无修饰 = 基座默认灰。这里只留布局位。 */
 .ib-chip {
   flex-shrink: 0;
-  padding: 2px var(--sp-2);
-  border-radius: var(--r-full);
-  background: var(--bg-hover);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.ib-chip.st-done {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.ib-chip.st-failed,
-.ib-chip.st-interrupted {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.ib-chip.st-running {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 .ib-job-meta {
@@ -321,10 +339,11 @@
   max-width: 100%;
 }
 
+/* 预授权口径并入 meta 行尾，任务行收成两行（板配置区压档）。 */
 .ib-job-grant {
-  margin: var(--sp-2) 0 0;
   color: var(--text-faint);
   font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 
 .ib-job-usage {
@@ -372,10 +391,7 @@
   cursor: default;
 }
 
-.ib-chip.st-locked {
-  background: var(--bg-hover);
-  color: var(--text-faint);
-}
+/* 「预授权已锁」= 中性注记胶囊，走基座 .st.dim。 */
 
 /* 额度用量：数字 + 剩余 + 进度条，到上限时明确提示 */
 .ib-usage {

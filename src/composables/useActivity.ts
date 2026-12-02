@@ -18,7 +18,6 @@ function empty(): ActivityState {
 
 /**
  * 从 Pi 消息流降级推导出活动状态。
- *
  * 轨迹面板依赖 `turn/start`、`tool/call`、`tool/result`、
  * `subagent/catalog`、`deliverables/presented`、`turn/end` 等细粒度事件。
  * 当前 `pi://event` 只暴露了 `message_update` / `agent_settled` / `process_exit`，
@@ -27,7 +26,6 @@ function empty(): ActivityState {
  * - agent_settled 且前面无报错 → completed
  * - 有 lastAgentError 或消息里含失败语义 → failed
  * - 否则 idle。
- *
  * 当后端补齐细粒度事件后，可整体替换为独立的事件投影模块
  * 的真实实现。
  */

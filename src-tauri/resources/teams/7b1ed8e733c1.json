@@ -1,0 +1,25 @@
+{
+  "created_at": 1795081303838,
+  "gates": [],
+  "id": "7b1ed8e733c1",
+  "lead": "e:trading-team-lead",
+  "member_overrides": {},
+  "members": [
+    "e:trading-team-lead",
+    "e:market-analyst",
+    "e:fundamentals-analyst",
+    "e:news-analyst",
+    "e:sentiment-analyst",
+    "e:bull-researcher",
+    "e:bear-researcher",
+    "e:research-manager",
+    "e:trader",
+    "e:aggressive-risk-analyst",
+    "e:conservative-risk-analyst",
+    "e:neutral-risk-analyst",
+    "e:risk-manager"
+  ],
+  "name": "交易分析团队",
+  "on_failure": "stop",
+  "strategy": "sequential"
+}

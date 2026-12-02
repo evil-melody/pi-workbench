@@ -1,0 +1,78 @@
+.bp-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.bp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  color: var(--text-dim);
+}
+
+.bp-head p {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.bp-list {
+  display: grid;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+
+.bp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.bp-msg,
+.bp-wait {
+  flex: none;
+  font-size: 12px;
+}
+
+.bp-wait {
+  color: var(--text-dim);
+}
+
+.bp-row[data-state='done'] .bp-msg {
+  color: var(--ok);
+}
+
+.bp-row[data-state='failed'] .bp-msg {
+  color: var(--danger);
+}
+
+.bp-notice {
+  margin: 14px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}

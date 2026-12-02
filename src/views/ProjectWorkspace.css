@@ -5,10 +5,10 @@
   height: 100%;
   min-height: 0;
   overflow: auto;
-  /* 页面壳定律：内容列统一封顶 --page-max 居中（页头 sticky 横条随壳收窄，
+  /* 栅格列封顶居中（页头 sticky 横条随壳收窄，
      与其余页的整壳形态一致）。工具面同样随壳封顶：横切标签时内容边线不跳
      （见 .pw.tool .pw-body 的既有注释——贴边曾导致整块左右位移）。 */
-  max-width: var(--page-max);
+  max-width: var(--col-grid);
   margin: 0 auto;
   background: var(--bg);
   color: var(--text);
@@ -17,16 +17,62 @@
   line-height: var(--lh-body);
 }
 
-.pw-head {
+/* 头部两行制：整块一次 sticky——第一行「来路与处境」
+   （返回 + 面包屑 + 元信息胶囊），第二行「身份与动作」（图标标题 + 档位 + 入口键）。
+   元信息不许另占横贯带——头部会吃掉两条带子。 */
+.pw-header {
   position: sticky;
   top: 0;
   z-index: 5;
+  border-bottom: var(--stroke);
+  background: var(--bg-panel);
+}
+
+.pw-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--page-x);
+  border-bottom: 1px solid var(--border-soft);
+  font-size: var(--fs-meta);
+}
+
+.pw-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  color: var(--text-dim);
+}
+
+.pw-crumb-link {
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+}
+
+@media (hover: hover) {
+  .pw-crumb-link:hover {
+    color: var(--text);
+  }
+}
+
+.pw-crumb-sep {
+  color: var(--text-faint);
+}
+
+.pw-crumb-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pw-head {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-3) var(--page-x);
-  border-bottom: var(--stroke);
-  background: var(--bg-panel);
 }
 
 .pw-back {
@@ -128,12 +174,15 @@
   cursor: pointer;
 }
 
+/* 元信息胶囊挂顶栏右端（来路 + 处境同一行），不再独占一条横贯带。
+   nowrap 是顶栏语义——放不下就省略路径胶囊，不撑高头部。 */
 .pw-meta {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-2);
-  /* 元信息紧贴页头：它是标题的补充，不该单独占一条 12px 上边的带。 */
-  padding: var(--sp-2) var(--page-x) 0;
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .pw-chip {
@@ -233,9 +282,10 @@
 }
 }
 
+/* 选中态 accent-soft + accent 字：浅色 tab 容器与 --bg-elev 同为白。 */
 .pw-tab.on {
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .pw-tab i {
@@ -268,7 +318,7 @@
   display: flex;
   flex-direction: column;
   /* 高度让给工具，但左右仍与 .pw-tabs 同缩进：原先 margin:0 让文件/浏览器
-     贴到侧栏边（截图 x197 vs 标签 x235），横切标签时内容整块左右跳。 */
+     贴到侧栏边，横切标签时内容整块左右跳。 */
   margin: 0 var(--page-x);
   padding: 0;
   border: 0;
@@ -298,17 +348,20 @@
   font-size: var(--fs-meta);
 }
 
+/* 行内 code 无描边：白卡上白底会隐身，降一档到 --bg-hover。 */
 .pw-hint code {
   padding: 2px var(--sp-1);
   border-radius: var(--r-sm);
-  background: var(--bg-elev);
+  background: var(--bg-hover);
   font-family: var(--mono);
 }
 
 /* ── token 预算条 ─────────────────────────────────────────────── */
+/* 卡骨架统一：配置页卡片（指令预算 / 代码库索引卡）同一族形状——
+   border-soft + --r + bg-elev + sp-3 内衬。同页卡片边框裸写不同变量会差一档。 */
 .pw-budget {
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: var(--r);
   background: var(--bg-elev);
 }
@@ -342,7 +395,7 @@
 .pw-bar i {
   display: block;
   height: 100%;
-  /* AUDIT-016②：宽度由模板经 --budget-w 传入（功能性动态值，豁免铁律）。 */
+  /* 宽度由模板经 --budget-w 传入（功能性动态值，豁免铁律）。 */
   width: var(--budget-w, 0%);
   min-width: 3px;
   border-radius: var(--r-sm);
@@ -610,8 +663,22 @@
 
 /* D-04：390 下页头固定子项合计超过可用宽度，标题被压成 0；窄屏允许换行，
    标题保底 140px，模式选择留在首行，「在对话中打开」落到第二行右对齐。
-   tab 条改为横向滚动，末位 tab 不再越界。 */
+   tab 条改为横向滚动，末位 tab 不再越界。
+    两行制后窄屏策略：顶栏（来路+处境）允许整组换行——面包屑一行、
+   元信息胶囊落第二行左对齐（margin-left 归零，不再贴右缘）。 */
 @media (max-width: 640px) {
+  .pw-topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: var(--sp-2) var(--sp-4);
+  }
+
+  .pw-meta {
+    margin-left: 0;
+    flex: 1 1 100%;
+    overflow: visible;
+  }
+
   .pw-head {
     flex-wrap: wrap;
     row-gap: 8px;
@@ -628,10 +695,6 @@
 
   .pw-open-chat {
     margin-left: auto;
-  }
-
-  .pw-meta {
-    padding: 12px var(--sp-4) 0;
   }
 
   .pw-chip-path {

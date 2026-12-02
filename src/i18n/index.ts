@@ -3,7 +3,6 @@ import enUS from './en-US'
 
 /**
  * 国际化运行时（runtime-only）。
- *
  * 词条 key 就是中文原文，`en-US` 是「中文 → 英文」映射；中文不另存词条表，
  * 缺英文时直接回退到 key 本身。`@context` 只用于区分同字不同义，
  * 展示时由 `stripContext` 去掉，绝不把上下文后缀或 raw key 暴露给用户。
@@ -106,7 +105,6 @@ export function setLocalePreference(language?: string | null): Locale {
 
 /**
  * 统一取词入口。
- *
  * - 英文且已有译文：交给 vue-i18n（插值 / 转义由它处理）。
  * - 其余情况（中文、英文缺译）：直接按源文格式化，保证插值仍然生效。
  */

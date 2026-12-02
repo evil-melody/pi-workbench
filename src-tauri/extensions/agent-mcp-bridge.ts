@@ -187,6 +187,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'mcp_call',
     label: '调用 MCP 工具',
+    promptSnippet: '调用已连接 MCP server 的工具（server/tool/arguments）',
     description:
       '通过已连接的 MCP server 调用其工具。server 为连接器面板里配置的服务标识（可用 mcp_bridge 命令列出），tool 为工具名，arguments 为 JSON 字符串。',
     parameters: {
@@ -227,6 +228,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'mcp_list_tools',
     label: '列出 MCP 工具',
+    promptSnippet: '列出已配置 MCP server 及其工具（调用前发现用）',
     description: '列出所有已配置 MCP server 及其暴露的工具名与描述，供后续 mcp_call 调用前发现可用工具。',
     parameters: {
       type: 'object',

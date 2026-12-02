@@ -22,9 +22,8 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
 const open = ref(false)
 /**
  * 菜单用 fixed 定位贴在触发器旁边：
- * 输入框工具栏 `.tools-left` 有 overflow:hidden，绝对定位的菜单会被裁掉
- * （实测 composer 菜单 y=783、高 104，视口 800 → 只露 17px，点了像没反应）。
- * fixed 不受祖先 overflow 影响；下方空间不足时向上展开。
+ * 坑：输入框工具栏 `.tools-left` 有 overflow:hidden，绝对定位的菜单会被
+ * 裁掉，点了像没反应。fixed 不受祖先 overflow 影响；下方空间不足时向上展开。
  */
 const root = ref<HTMLElement | null>(null)
 const menuStyle = ref<Record<string, string>>({})
@@ -77,7 +76,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- AUDIT-019：宽度经 CSS 自定义属性传入（功能性动态值，豁免纯样式抽离铁律），
+  <!-- 宽度经 CSS 自定义属性传入（功能性动态值，豁免纯样式抽离铁律），
        不再裸写 { width } 内联样式。 -->
   <div ref="root" class="app-select" :style="width ? { '--select-w': width } : undefined">
     <AppButton

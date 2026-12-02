@@ -1,6 +1,5 @@
 /**
  * 解析 MCP `tools/list` 返回的工具对象。
- *
  * MCP 规范工具对象通常是 `{ name, description }`；
  * OpenAI 风格 function-call 包装为 `{ function: { name, description } }`。
  */

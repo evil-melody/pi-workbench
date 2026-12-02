@@ -2,10 +2,8 @@
 import { t } from '@/i18n'
 /**
  * 能力中心 —— 专家 / 技能 / 连接器 / 团队 / 技能池 / 浏览器 的统一入口。
- *
  * 顶部：专家 / 技能 / 连接器 胶囊 tab + 搜索 + 右侧操作区
  * 中间：专家是「左列表 + 右编辑器」，技能是卡片网格，连接器是独立的实例管理面板
- *
  * 数据来自 skills_list / experts_list；连接器走 connectors_* 命令（见 useConnectors）。
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -15,22 +13,27 @@ import { invoke } from '@tauri-apps/api/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import ExpertDraftEditor from '@/components/experts/ExpertDraftEditor.vue'
 import ExpertImportDialog from '@/components/experts/ExpertImportDialog.vue'
+import BatchPublishDialog from '@/components/experts/BatchPublishDialog.vue'
 import ConnectorPanel from '@/components/connectors/ConnectorPanel.vue'
 import TeamsView from '@/views/TeamsView.vue'
 import SkillPoolView from '@/views/SkillPoolView.vue'
 import BrowserView from '@/views/BrowserView.vue'
+import PluginsView from '@/views/PluginsView.vue'
 import { skillsInstall, skillsInstallFromUrl, skillsUninstall } from '@/composables/useSkills'
 import { toolsActivate, toolsList } from '@/composables/useTools'
 import { describeConnectorError } from '@/composables/useConnectors'
 import { expertsList, expertAvatars, loadExpertAvatar, type ExpertSummary } from '@/composables/useExperts'
+import { useBatchPublish } from '@/composables/useBatchPublish'
+import { agentTeamsList, agentTeamUpdate, type TeamEntry } from '@/composables/useAgentOps'
 import { PI_SESSION_ID, activeProjectId } from '@/composables/useProject'
 import { listOf } from '@/utils/ipc'
 
-type Tab = 'expert' | 'skill' | 'connector' | 'team' | 'market' | 'browser'
+type Tab = 'expert' | 'skill' | 'connector' | 'team' | 'market' | 'browser' | 'plugin'
 type SubTab = 'local' | 'hub'
 
 interface SkillEntry {
@@ -57,11 +60,14 @@ interface Row {
   origin?: string
 }
 
+// 页签按使用频度排——装配链路上手先挑专家、再组团队、
+// 然后接连接器、最后才翻技能；市场池与浏览器是管理位，沉尾。
 const TABS = computed<{ key: Tab; label: string; icon: string }[]>(() => [
   { key: 'expert', label: t('专家'), icon: 'sparkles' },
-  { key: 'skill', label: t('技能'), icon: 'puzzle' },
-  { key: 'connector', label: t('连接器'), icon: 'plug' },
   { key: 'team', label: t('团队'), icon: 'users' },
+  { key: 'connector', label: t('连接器'), icon: 'plug' },
+  { key: 'skill', label: t('技能'), icon: 'zap' },
+  { key: 'plugin', label: t('插件'), icon: 'puzzle' },
   { key: 'market', label: t('市场池'), icon: 'layers' },
   { key: 'browser', label: t('浏览器'), icon: 'monitor' },
 ])
@@ -69,9 +75,9 @@ const TABS = computed<{ key: Tab; label: string; icon: string }[]>(() => [
 const route = useRoute()
 
 /** 只接受已知 tab 名，非法 query 一律回落到默认页，避免出现空白能力中心。
- *  默认落「专家」：侧栏入口叫「专家 · 技能 · 连接器」，专家是第一位，
- *  WorkBuddy 也是进专家——落技能页等于进门就走错了房间。 */
-const TAB_KEYS: Tab[] = ['expert', 'skill', 'connector', 'team', 'market', 'browser']
+ * 默认落「专家」：侧栏入口叫「专家 · 技能 · 连接器 · 插件」，专家是第一位，
+ * WorkBuddy 也是进专家——落技能页等于进门就走错了房间。 */
+const TAB_KEYS: Tab[] = ['expert', 'team', 'connector', 'skill', 'plugin', 'market', 'browser']
 function tabFromQuery(): Tab {
   const q = route.query.tab
   const value = Array.isArray(q) ? q[0] : q
@@ -102,7 +108,7 @@ const installSuccess = ref('')
  * 它们各自带工具栏，外层不再重复渲染「刷新 / 新建」等能力中心按钮。
  */
 const isEmbeddedTab = computed(
-  () => tab.value === 'team' || tab.value === 'market' || tab.value === 'browser',
+  () => tab.value === 'team' || tab.value === 'market' || tab.value === 'browser' || tab.value === 'plugin',
 )
 
 const installedCount = computed(() => {
@@ -123,7 +129,7 @@ const expertRoot = computed(
   () => projects.value.find((p) => p.id === activeProjectId.value)?.path ?? null,
 )
 const activeExpert = ref<string | null>(null)
-/** 编辑弹窗：点卡片「编辑」才打开，不再让右侧编辑器常驻（用户「太杂乱」）。 */
+/** 编辑弹窗：点卡片「编辑」才打开，不再让右侧编辑器常驻。 */
 const showEditExpert = ref(false)
 const expertViewError = ref('')
 /** 真头像缓存：与聊天选择器共用 useExperts 模块级 ref，导入的专家显示包内头像。 */
@@ -154,6 +160,7 @@ const title = computed(() => {
   if (tab.value === 'team') return t('多智能体团队')
   if (tab.value === 'market') return t('技能市场池')
   if (tab.value === 'browser') return t('浏览器自动化')
+  if (tab.value === 'plugin') return t('插件市场')
   return t('技能市场')
 })
 
@@ -196,6 +203,36 @@ async function load() {
 
 const expertDraftCount = computed(() => expertItems.value.length)
 const publishedExpertCount = computed(() => expertItems.value.filter((e) => e.published).length)
+
+const batchSelected = ref<Set<string>>(new Set())
+const showBatchPublish = ref(false)
+const { running: batchRunning, items: batchItems, notice: batchNotice, prepare: prepareBatch, publishAll } =
+  useBatchPublish()
+const batchCount = computed(() => batchSelected.value.size)
+
+function toggleBatch(id: string, checked: boolean) {
+  const next = new Set(batchSelected.value)
+  checked ? next.add(id) : next.delete(id)
+  batchSelected.value = next
+}
+
+function openBatchPublish() {
+  const drafts = expertItems.value.filter((e) => !e.published)
+  const chosen = batchCount.value
+    ? expertItems.value.filter((e) => batchSelected.value.has(e.id) && !e.published)
+    : drafts
+  if (!chosen.length) return
+  if (!batchCount.value) batchSelected.value = new Set(chosen.map((e) => e.id))
+  prepareBatch(chosen)
+  showBatchPublish.value = true
+}
+
+async function onBatchConfirm() {
+  const chosen = expertItems.value.filter((e) => batchSelected.value.has(e.id))
+  await publishAll(chosen, expertRoot.value)
+  await load()
+  batchSelected.value = new Set()
+}
 
 /** 专家搜索：市场卡片多了之后没有筛选就等于没有。 */
 const expertKeyword = ref('')
@@ -250,6 +287,64 @@ function onTeamsImported(created: string[], errors: string[]) {
   importNotice.value = parts.join(' · ')
 }
 
+/* ── 装配闭环：专家卡直接入队，不跨页找团队对话框 ──
+ * 成员键沿用团队名录的 `e:<专家Id>` 约定（与 team_dispatch 同一坐标系）；
+ * 已在队的成员置灰禁选——重复追加会破坏成员唯一性（后端不去重）。 */
+const teamRoster = ref<TeamEntry[]>([])
+const joinTarget = ref<ExpertSummary | null>(null)
+const joinTeamId = ref('')
+const joinBusy = ref(false)
+
+async function loadTeamRoster() {
+  try {
+    teamRoster.value = (await agentTeamsList()).filter((x) => !x.deleted)
+  } catch {
+    teamRoster.value = []
+  }
+}
+
+const joinOptions = computed(() => {
+  const key = joinTarget.value ? `e:${joinTarget.value.id}` : ''
+  return teamRoster.value.map((tm) => ({
+    value: tm.id,
+    label: tm.name,
+    hint: tm.members.includes(key) ? t('已在队') : t('{0} 位成员', [tm.members.length]),
+  }))
+})
+
+function openJoin(e: ExpertSummary) {
+  joinTarget.value = e
+  joinTeamId.value = ''
+  void loadTeamRoster()
+}
+
+async function submitJoin() {
+  const e = joinTarget.value
+  const tm = teamRoster.value.find((x) => x.id === joinTeamId.value)
+  if (!e || !tm) return
+  if (tm.members.includes(`e:${e.id}`)) return
+  joinBusy.value = true
+  try {
+    await agentTeamUpdate(
+      tm.id,
+      tm.name,
+      [...tm.members, `e:${e.id}`],
+      tm.strategy ?? undefined,
+      tm.lead ?? undefined,
+      tm.on_failure ?? undefined,
+      tm.gates,
+      tm.member_overrides,
+    )
+    importNotice.value = t('「{0}」已加入「{1}」', [e.name || e.id, tm.name])
+    joinTarget.value = null
+    await loadTeamRoster()
+  } catch (err) {
+    importNotice.value = describeConnectorError(err, t('加入团队失败'))
+  } finally {
+    joinBusy.value = false
+  }
+}
+
 function openCreateExpert() {
   newExpertId.value = ''
   createExpertError.value = ''
@@ -298,6 +393,22 @@ function lastRunLabel(e: ExpertSummary): string {
   if (status === 'ok') return t('最近运行成功')
   if (status === 'interrupted') return t('最近运行中断')
   return t('最近运行失败')
+}
+
+// 胶囊只装状态词（基座纪律：色彩不做唯一区分，短词跟色），完整语义进 title。
+function lastRunShort(e: ExpertSummary): string {
+  const status = e.last_run?.status
+  if (!status) return ''
+  if (status === 'ok') return t('成功')
+  if (status === 'interrupted') return t('中断')
+  return t('失败')
+}
+
+function lastRunTone(e: ExpertSummary): string {
+  const status = e.last_run?.status
+  if (status === 'ok') return 'ok'
+  if (status === 'interrupted') return 'warn'
+  return 'bad'
 }
 
 function onConnectorNotice(text: string) {
@@ -351,8 +462,8 @@ function openInstall(mode: 'path' | 'url') {
   showInstallModal.value = true
 }
 
-/** 卸载确认（AUDIT-014②）：window.confirm 是原生阻断框，且样式/焦点不可控，
- *  改为 AppModal 确认流——pendingUninstall 非空即打开。 */
+/** 卸载确认：window.confirm 是原生阻断框，且样式/焦点不可控，
+ * 改为 AppModal 确认流——pendingUninstall 非空即打开。 */
 const pendingUninstall = ref<string | null>(null)
 
 function uninstallSkill(name: string) {
@@ -385,11 +496,21 @@ onMounted(load)
 
 <template>
   <section class="wd-market">
-    <!-- 标题在上、工具与分类在下：层级从「我在哪」到「怎么筛」，不再让两排 tab 夹住标题。 -->
-    <h1 class="market-title">{{ title }}</h1>
+    <!-- 标题与说明同带、分类与工具并一带（板 capabilities.html 的 G1 两带制）。 -->
+    <div class="market-page-head">
+      <div>
+        <h1 class="market-title">{{ title }}</h1>
+        <p class="market-sub">{{ t('把专家、团队、技能与连接器装进当前项目，随时在对话里调用。') }}</p>
+      </div>
+      <span v-if="tab === 'expert' || tab === 'skill' || tab === 'connector'" class="installed-badge">
+        {{ tab === 'expert'
+            ? t('草稿 {0} · 已发布 {1}', [expertDraftCount, publishedExpertCount])
+            : t('我安装的 {0}', [installedCount]) }}
+      </span>
+    </div>
 
     <header class="market-header">
-      <nav class="market-tabs" role="tablist" :aria-label="t('能力分类')" @keydown="onTablistKeydown">
+      <nav class="market-tabs" data-osb-off role="tablist" :aria-label="t('能力分类')" @keydown="onTablistKeydown">
         <AppButton
           v-for="t in TABS"
           :key="t.key"
@@ -401,21 +522,21 @@ onMounted(load)
           :class="{ active: t.key === tab }"
           @click="tab = t.key"
         >
-          <AppIcon :name="t.icon" :size="14" />
-          {{ t.label }}
+        {{ t.label }}
         </AppButton>
       </nav>
 
       <div class="market-tools">
         <AppInput v-if="tab === 'skill'" v-model="keyword" :placeholder="t('搜索技能')" />
         <AppInput v-if="tab === 'expert'" v-model="expertKeyword" :placeholder="t('搜索专家')" />
-        <span v-if="tab === 'expert' || tab === 'skill' || tab === 'connector'" class="installed-badge">
-          {{ tab === 'expert'
-              ? t('草稿 {0} · 已发布 {1}', [expertDraftCount, publishedExpertCount])
-              : t('我安装的 {0}', [installedCount]) }}
-        </span>
         <AppButton v-if="!isEmbeddedTab" variant="secondary" @click="load">{{ t('刷新') }}</AppButton>
         <AppButton v-if="tab === 'expert'" variant="secondary" @click="openImportExpert">{{ t('+ 导入专家') }}</AppButton>
+        <AppButton
+          v-if="tab === 'expert'"
+          variant="secondary"
+          :disabled="expertDraftCount === publishedExpertCount || batchRunning"
+          @click="openBatchPublish"
+        >{{ t('批量发布') }}<span v-if="batchCount" class="batch-count">{{ batchCount }}</span></AppButton>
         <AppButton v-if="tab === 'expert'" variant="primary" @click="openCreateExpert">{{ t('+ 新建专家') }}</AppButton>
         <AppButton
           v-else-if="tab === 'skill'"
@@ -427,7 +548,7 @@ onMounted(load)
       </div>
     </header>
 
-    <nav v-if="tab === 'skill'" class="sub-tabs" role="tablist" :aria-label="t('技能来源')" @keydown="onTablistKeydown">
+    <nav v-if="tab === 'skill'" class="sub-tabs" data-osb-off role="tablist" :aria-label="t('技能来源')" @keydown="onTablistKeydown">
       <AppButton
         variant="tab"
         role="tab"
@@ -450,6 +571,9 @@ onMounted(load)
       </AppButton>
     </nav>
 
+    <!-- 头部固定，只有内容区滚动；弹窗留在 wrapper 外避免被裁。 -->
+    <div class="market-body">
+
     <!-- 团队：多智能体团队编排 -->
     <section v-if="tab === 'team'" class="agent-ops-embedded-shell">
       <TeamsView embedded />
@@ -465,6 +589,11 @@ onMounted(load)
       <BrowserView embedded />
     </section>
 
+    <!-- 插件：扩展与 Pi 托管包管理，从一级页收编进来（侧栏路由 /plugins 保留兜底） -->
+    <section v-else-if="tab === 'plugin'" class="agent-ops-embedded-shell">
+      <PluginsView embedded />
+    </section>
+
     <!-- 连接器：实例管理面板（列表 + 启停 + 编辑 + 会话级选择） -->
     <section v-else-if="tab === 'connector'" class="connector-shell">
       <ConnectorPanel
@@ -475,8 +604,7 @@ onMounted(load)
       />
     </section>
 
-    <!-- 专家：WorkBuddy 式卡片网格。列表只管「看与选」，
-         编辑进弹窗（点「编辑」），不再右侧常驻一整块表单（用户「太杂乱」）。 -->
+    <!-- 专家：卡片网格只管看与选，编辑进弹窗。 -->
     <section v-else-if="tab === 'expert'" class="expert-grid-shell">
       <div v-if="expertViewError" class="market-counts">{{ expertViewError }}</div>
       <div v-else-if="busy && !expertItems.length" class="market-counts">{{ t('正在读取专家目录…') }}</div>
@@ -485,7 +613,7 @@ onMounted(load)
       <div v-if="!expertItems.length && !busy" class="empty-state">
         <div class="empty-icon"><AppIcon name="sparkles" :size="20" /></div>
         <p class="empty-title">{{ t('还没有专家') }}</p>
-        <p class="empty-hint">{{ t('专家由「角色定位 / 工作方法 / 行为边界 / 交付物」四段人格拼装，可从 WorkBuddy 一键导入或手工新建。') }}</p>
+        <p class="empty-hint">{{ t('专家是带一套工作方法的 AI 助手：告诉它角色、边界和交付物，它就能按你的规矩干活。从 WorkBuddy 一键导入，或自己建一个。') }}</p>
         <div class="empty-actions">
           <AppButton variant="primary" @click="openCreateExpert">{{ t('新建专家') }}</AppButton>
           <AppButton variant="secondary" @click="openImportExpert">{{ t('从 WorkBuddy 导入') }}</AppButton>
@@ -499,8 +627,15 @@ onMounted(load)
       </div>
 
       <div v-else class="market-grid">
-        <article v-for="e in filteredExperts" :key="e.id" class="market-card expert-card">
+        <article v-for="e in filteredExperts" :key="e.id" class="market-card expert-card" :data-selected="batchSelected.has(e.id)">
           <div class="expert-card-head">
+            <AppCheckbox
+              class="expert-pick"
+              :model-value="batchSelected.has(e.id)"
+              :label="t('选中发布')"
+              :disabled="e.published"
+              @update:model-value="toggleBatch(e.id, $event)"
+            />
             <span class="expert-avatar" aria-hidden="true">
               <img v-if="expertAvatarsMap[e.id]" :src="expertAvatarsMap[e.id]!" alt="" />
               <template v-else>{{ (e.name || e.id).trim().charAt(0).toUpperCase() }}</template>
@@ -509,8 +644,8 @@ onMounted(load)
               <strong class="card-name" :title="e.name || e.id">{{ e.name || e.id }}</strong>
               <span class="expert-card-sub mono-cell">{{ e.id }}</span>
             </div>
-            <span v-if="e.published" class="tag-published">{{ t('已发布') }}</span>
-            <span v-else class="tag-draft">{{ t('草稿') }}</span>
+            <span v-if="e.published" class="tag-published st ok">{{ t('已发布') }}</span>
+            <span v-else class="tag-draft st">{{ t('草稿') }}</span>
           </div>
           <p class="card-desc">{{ e.description || t('（暂无简介）') }}</p>
           <div class="expert-card-tags">
@@ -521,14 +656,29 @@ onMounted(load)
           </div>
           <div class="expert-card-foot">
             <span class="meta">{{ e.tool_count ? t('{0} 个工具', [e.tool_count]) : t('不限工具') }}</span>
-            <span v-if="e.last_run" class="expert-run" :data-status="e.last_run.status">{{ lastRunLabel(e) }}</span>
-            <AppButton variant="secondary" size="sm" class="expert-edit-btn" @click="editExpert(e.id)">
-              <AppIcon name="edit" :size="13" />
-              {{ t('编辑') }}
-            </AppButton>
+            <span class="expert-foot-right">
+              <span v-if="e.last_run" class="expert-run st" :class="lastRunTone(e)" :title="lastRunLabel(e)">{{ lastRunShort(e) }}</span>
+              <AppButton variant="secondary" size="sm" class="expert-join-btn" @click="openJoin(e)">
+                <AppIcon name="users" :size="13" />
+                {{ t('入队') }}
+              </AppButton>
+              <AppButton variant="secondary" size="sm" class="expert-edit-btn" @click="editExpert(e.id)">
+                <AppIcon name="edit" :size="13" />
+                {{ t('编辑') }}
+              </AppButton>
+            </span>
           </div>
         </article>
       </div>
+
+      <BatchPublishDialog
+        :open="showBatchPublish"
+        :items="batchItems"
+        :notice="batchNotice"
+        :running="batchRunning"
+        @cancel="showBatchPublish = false"
+        @confirm="onBatchConfirm"
+      />
     </section>
 
     <template v-else>
@@ -592,6 +742,8 @@ onMounted(load)
         </article>
       </div>
     </template>
+
+    </div>
 
     <AppModal
       v-model:open="showCreateExpert"
@@ -686,7 +838,7 @@ onMounted(load)
       </template>
     </AppModal>
 
-    <!-- AUDIT-014②：卸载确认（原 window.confirm 原生阻断框） -->
+    <!-- 卸载确认（原 window.confirm 原生阻断框） -->
     <AppModal
       :open="!!pendingUninstall"
       :title="t('卸载技能')"
@@ -697,6 +849,25 @@ onMounted(load)
       <template #footer>
         <AppButton variant="secondary" @click="pendingUninstall = null">{{ t('取消') }}</AppButton>
         <AppButton variant="danger" @click="confirmUninstall">{{ t('确认卸载') }}</AppButton>
+      </template>
+    </AppModal>
+
+    <!-- 装配闭环：专家卡直接入队，成员键 `e:<id>` 与名录同系 -->
+    <AppModal
+      :open="!!joinTarget"
+      :title="t('加入团队')"
+      size="sm"
+      @close="joinTarget = null"
+    >
+      <p class="form-hint">{{ t('把「{0}」追加为团队成员；下次调度生效。', [joinTarget?.name || joinTarget?.id || '']) }}</p>
+      <label class="install-field">
+        <span>{{ t('选择团队') }}</span>
+        <AppSelect v-model="joinTeamId" :options="joinOptions" :placeholder="t('选一个团队')" />
+      </label>
+      <p v-if="!teamRoster.length" class="form-hint">{{ t('还没有团队——先去「团队」页签建一个。') }}</p>
+      <template #footer>
+        <AppButton variant="secondary" @click="joinTarget = null">{{ t('取消') }}</AppButton>
+        <AppButton variant="primary" :disabled="!joinTeamId || joinBusy || !teamRoster.length" @click="submitJoin">{{ t('加入') }}</AppButton>
       </template>
     </AppModal>
   </section>

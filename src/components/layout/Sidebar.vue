@@ -8,7 +8,6 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import ThemeToggle from './ThemeToggle.vue'
-import UsageCard from './UsageCard.vue'
 import RunHistory from '@/components/chat/RunHistory.vue'
 // 活动项目是共享状态：这里切了，对话页的 watcher 会跟着换工作目录。
 import { activateProject, activeProjectId, loadActiveProject } from '@/composables/useProject'
@@ -49,17 +48,42 @@ const sortedProjects = computed(() => {
 const mainNav = computed(() => [
   { name: 'chat', path: '/chat', title: t('对话'), icon: 'chat' },
   { name: 'inbox', path: '/inbox', title: t('收件箱'), icon: 'inbox' },
-  { name: 'plugins', path: '/plugins', title: t('插件'), icon: 'puzzle' },
-  // 「项目」不再占导航位：项目就在下方工作区列表里，入口重复反而多一层跳转。
+  // 「项目」不再占导航位：项目就在下方「项目和任务」分组里，入口重复反而多一层跳转。
   // 路由 /projects 保留——工作台返回按钮与深链仍落到它。
-  { name: 'local-models', path: '/local-models', title: t('本地模型'), icon: 'cpu' },
-  { name: 'capabilities', path: '/capabilities', title: t('专家 · 技能 · 连接器'), icon: 'grid' },
   { name: 'library', path: '/library', title: t('资料库'), icon: 'book' },
+  // 插件并入能力中心「插件」页签：扩展与专家/技能/连接器同属「给 Pi 装配能力」的东西，
+  // 拆两处管理反而要跳来跳去。路由 /plugins 保留作深链兜底。
+  { name: 'capabilities', path: '/capabilities', title: t('专家 · 技能 · 连接器 · 插件'), icon: 'grid' },
+  // 模型是对话的直接依赖，且对话侧已裁掉选择器——一级页是唯一入口。
+  { name: 'models', path: '/models', title: t('模型'), icon: 'cpu' },
 ])
 
 function isActive(path: string) {
   return route.path.startsWith(path)
 }
+
+/**
+ * 单列折叠：整列收成 56px 图标轨，文字与项目分组隐藏。
+ * 用户点品牌头折叠键开合；≤900px 自动收起，回到宽屏时若收起是窄屏所致就恢复——
+ * 单向「收起后永不复原」会让回归页后续侧栏断言全挂，
+ * 手动折叠不记来路，因此不受窗口宽窄牵连。
+ */
+const mini = ref(false)
+let miniByNarrow = false
+let narrowQuery: MediaQueryList | null = null
+
+function syncNarrow(e: MediaQueryList | MediaQueryListEvent) {
+  if (e.matches) {
+    miniByNarrow = true
+    mini.value = true
+  } else if (miniByNarrow) {
+    miniByNarrow = false
+    mini.value = false
+  }
+}
+
+/** 「项目和任务」分组开合：默认展开——项目是主工作对象，藏起来等于没有。 */
+const sectionOpen = ref(true)
 
 /**
  * 桌面通知没有可靠的点击回调，用「通知后应用重新获得焦点」作为点击代理。
@@ -92,26 +116,25 @@ async function setActiveProject(id: string) {
 }
 
 /**
- * 运行记录展开/收缩（对齐 WorkDSH：记录挂在项目组下，点项目行的箭头开合）。
+ * 运行记录展开/收缩。
  * 会话内记忆即可，不必持久化——侧栏默认收起是干净的第一印象。
  */
 const expanded = ref(new Set<string>())
-
-/**
- * 移动断点（≤900px）：侧栏面板让位，只留图标轨道——入口仍全部可达。
- */
-const narrow = ref(false)
-let narrowQuery: MediaQueryList | null = null
-
-function syncNarrow(e: MediaQueryList | MediaQueryListEvent) {
-  narrow.value = e.matches
-}
 
 function toggleExpand(id: string) {
   const next = new Set(expanded.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expanded.value = next
+}
+
+/**
+ * 项目组行点击 = 开合运行记录 + 设为当前项目。
+ * 无目录的项目没有记录可开合，点击只激活。
+ */
+function onGroupClick(p: Project) {
+  if (p.path) toggleExpand(p.id)
+  void setActiveProject(p.id)
 }
 
 /**
@@ -126,7 +149,6 @@ async function openRecord(p: Project, index: number) {
 
 /**
  * 进项目工作台。
- *
  * 对话页只做对话；配置、文件、终端、浏览器都在项目工作台里 ——
  * 想用那些工具就得有一条明确的路过去，而不是把它们堆回对话两侧。
  */
@@ -258,109 +280,126 @@ defineExpose({ refreshProjects })
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ narrow }">
-    <nav class="rail" :aria-label="t('导航')">
-      <!-- Overlay 标题栏下红绿灯浮在轨道顶部；整块轨道顶部即拖拽区。 -->
-      <div class="rail-brand" data-tauri-drag-region :title="t('Pi Workbench')">
-        <img :src="mascotUrl" alt="" />
-      </div>
-      <AppButton variant="icon" class="rail-new" :title="t('新会话')" @click="newChat">
-        <AppIcon name="plus" :size="18" />
+  <aside class="sidebar" :class="{ mini }">
+    <!-- 品牌头：红绿灯浮在左上，整头让位；拖拽层绝对铺满、控件抬上层。 -->
+    <div class="sb-head">
+      <div class="sb-drag" data-tauri-drag-region aria-hidden="true" />
+      <img class="sb-mascot" :src="mascotUrl" alt="" />
+      <span class="sb-title">Pi Workbench</span>
+      <AppButton
+        variant="icon"
+        class="sb-collapse"
+        :title="mini ? t('展开侧栏') : t('收起侧栏')"
+        :aria-expanded="!mini"
+        @click="mini = !mini"
+      >
+        <AppIcon name="layout-sidebar" :size="16" />
       </AppButton>
+    </div>
+
+    <!-- 新建任务位：侧栏第一行。 -->
+    <button class="sb-new" :title="t('新会话')" @click="newChat">
+      <AppIcon name="plus" :size="16" />
+      <span class="sb-label">{{ t('新会话') }}</span>
+    </button>
+
+    <nav class="sb-nav" :aria-label="t('导航')">
       <router-link
         v-for="n in mainNav"
         :key="n.name"
         :to="n.path"
-        class="rail-item"
+        class="sb-item"
         :class="{ active: isActive(n.path) }"
         :title="n.title"
       >
-        <AppIcon :name="n.icon" :size="18" />
-        <span v-if="n.name === 'inbox' && unreadCount" class="rail-badge" :title="t('{0} 条未读', [unreadCount])">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+        <AppIcon :name="n.icon" :size="17" />
+        <span class="sb-label">{{ n.title }}</span>
+        <span v-if="n.name === 'inbox' && unreadCount" class="sb-badge" :title="t('{0} 条未读', [unreadCount])">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
       </router-link>
-      <div class="rail-foot">
-        <ThemeToggle :collapsed="true" />
-        <AppButton variant="icon" :title="t('设置')" @click="router.push('/settings')">
-          <AppIcon name="settings" :size="17" />
-        </AppButton>
-      </div>
     </nav>
 
-    <div class="side-panel">
-      <div class="panel-head" data-tauri-drag-region>
-        <span class="panel-title">Pi Workbench</span>
-        <span class="panel-sub">{{ t('工作区') }}</span>
-      </div>
-
-      <div class="workspace">
-        <div class="ws-head">
-          <AppButton variant="secondary" class="ws-new" @click="newChat">
-            <AppIcon name="plus" :size="15" />
-            <span>{{ t('新会话') }}</span>
+    <!-- 「项目和任务」分组（WorkBuddy 参考图中段）：组头可开合，
+         搜索/排序/新建项目三键收进组头右列；组行与运行记录树原样保留。 -->
+    <div class="sb-section">
+      <div class="sb-section-head">
+        <button class="sb-section-toggle" :aria-expanded="sectionOpen" @click="sectionOpen = !sectionOpen">
+          <AppIcon class="sb-caret" :class="{ open: sectionOpen }" name="chevron-right" :size="12" />
+          <span class="sb-label">{{ t('项目和任务') }}</span>
+        </button>
+        <div class="ws-actions">
+          <AppButton variant="icon" :title="t('全局搜索 (⌘K)')" @click="openPalette()">
+            <AppIcon name="search" :size="14" />
           </AppButton>
-          <div class="ws-actions">
-            <AppButton variant="icon" :title="t('全局搜索 (⌘K)')" @click="openPalette()">
-              <AppIcon name="search" :size="14" />
+          <AppButton
+            variant="icon"
+            :title="sortMode === 'updated' ? t('按名称排序') : t('按最近更新排序')"
+            @click="sortMode = sortMode === 'updated' ? 'name' : 'updated'"
+          >
+            <AppIcon name="sort" :size="14" />
+          </AppButton>
+          <AppButton variant="icon" :title="t('新建项目')" @click="router.push('/projects')">
+            <AppIcon name="folder-plus" :size="14" />
+          </AppButton>
+        </div>
+      </div>
+      <ul v-show="sectionOpen" class="ws-list">
+        <template v-for="p in sortedProjects" :key="p.id">
+          <!-- 点标题行开合运行记录；行首 caret 只是状态指示。 -->
+          <li class="ws-group" :class="{ active: p.id === activeProjectId }">
+            <!-- 点标题行开合运行记录；标题行之外（子行区）点击不参与开合，双层背景也随之消失 -->
+            <div class="ws-head" :aria-expanded="p.path ? expanded.has(p.id) : undefined" @click="onGroupClick(p)">
+            <AppIcon
+              v-if="p.path"
+              class="ws-caret"
+              :class="{ open: expanded.has(p.id) }"
+              name="chevron-right"
+              :size="12"
+            />
+            <span v-else class="ws-caret-sp" />
+            <AppIcon class="ws-folder" name="folder" :size="14" />
+            <span class="ws-name" :title="p.name">{{ p.name }}</span>
+            <span v-if="runCounts[p.id]" class="ws-count" :title="t('{0} 条会话记录', [runCounts[p.id]])">{{ runCounts[p.id] }}</span>
+            <AppButton
+              variant="icon"
+              class="ws-more"
+              :title="t('更多操作')"
+              aria-haspopup="menu"
+              :aria-expanded="projectMenu?.project.id === p.id"
+              @click.stop="openProjectMenu(p, $event)"
+            >
+              <AppIcon name="more-horizontal" :size="14" />
             </AppButton>
             <AppButton
               variant="icon"
-              :title="sortMode === 'updated' ? t('按名称排序') : t('按最近更新排序')"
-              @click="sortMode = sortMode === 'updated' ? 'name' : 'updated'"
+              class="ws-open"
+              :title="t('打开项目工作台（配置 / 文件 / 终端 / 浏览器）')"
+              @click.stop="openWorkspace(p.id)"
             >
-              <AppIcon name="sort" :size="14" />
+              <AppIcon name="external" :size="12" />
             </AppButton>
-            <AppButton variant="icon" :title="t('新建项目')" @click="router.push('/projects')">
-              <AppIcon name="folder-plus" :size="14" />
-            </AppButton>
-          </div>
-        </div>
-        <ul class="ws-list">
-          <template v-for="p in sortedProjects" :key="p.id">
-            <li class="ws-group" :class="{ active: p.id === activeProjectId }" @click="setActiveProject(p.id)">
-              <AppIcon class="ws-folder" name="folder" :size="14" />
-              <span class="ws-name" :title="p.name">{{ p.name }}</span>
-              <AppButton
-                v-if="p.path"
-                variant="icon"
-                class="ws-caret"
-                :class="{ open: expanded.has(p.id) }"
-                :title="expanded.has(p.id) ? t('收起运行记录') : t('展开运行记录')"
-                :aria-expanded="expanded.has(p.id)"
-                @click.stop="toggleExpand(p.id)"
-              >
-                <AppIcon name="chevron-right" :size="12" />
-              </AppButton>
-              <span v-if="runCounts[p.id]" class="ws-count" :title="t('{0} 条会话记录', [runCounts[p.id]])">{{ runCounts[p.id] }}</span>
-              <AppButton
-                variant="icon"
-                class="ws-more"
-                :title="t('更多操作')"
-                aria-haspopup="menu"
-                :aria-expanded="projectMenu?.project.id === p.id"
-                @click.stop="openProjectMenu(p, $event)"
-              >
-                <AppIcon name="more-horizontal" :size="14" />
-              </AppButton>
-              <AppButton
-                variant="icon"
-                class="ws-open"
-                :title="t('打开项目工作台（配置 / 文件 / 终端 / 浏览器）')"
-                @click.stop="openWorkspace(p.id)"
-              >
-                <AppIcon name="external" :size="12" />
-              </AppButton>
-            </li>
-            <li v-if="p.path && expanded.has(p.id)" class="ws-runs">
+            </div>
+            <!-- 内嵌在组行里：视觉层级与 DOM 层级一致。 -->
+            <div v-if="p.path && expanded.has(p.id)" class="ws-runs">
               <RunHistory :cwd="p.path" @open="openRecord(p, $event)" />
-            </li>
-          </template>
-          <li v-if="!projects.length" class="ws-empty">{{ t('暂无项目') }}</li>
-        </ul>
-      </div>
+            </div>
+          </li>
+        </template>
+        <li v-if="!projects.length" class="ws-empty">{{ t('暂无项目') }}</li>
+      </ul>
+    </div>
 
-      <div class="foot">
-        <UsageCard />
-      </div>
+    <!-- 底部只留主题与设置：帐号块不存在（本机无账户体系），不放用量/套餐。 -->
+    <div class="sb-foot">
+      <ThemeToggle :collapsed="mini" />
+      <router-link
+        class="sb-item"
+        :class="{ active: isActive('/settings') }"
+        to="/settings"
+        :title="t('设置')"
+      >
+        <AppIcon name="settings" :size="17" />
+        <span class="sb-label">{{ t('设置') }}</span>
+      </router-link>
     </div>
   </aside>
 

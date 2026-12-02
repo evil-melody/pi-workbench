@@ -1,7 +1,6 @@
 import { t } from '@/i18n'
 /**
  * 运行记录「分享任务」的 markdown 摘要拼装。
- *
  * 全部是纯函数（时钟/时长格式化只依赖入参，不读全局状态），
  * 便于 vitest 固定输入断言输出，也避免组件里堆字符串拼接。
  */
@@ -18,7 +17,7 @@ export interface ShareableRun {
 }
 
 /** 毫秒时长的中文概览。负数 / 非有限值返回空串（调用方决定省不省这一项）。
- *  取整向下（「至少持续了 X」），半分钟级显示「不到 1 分钟」。 */
+ * 取整向下（「至少持续了 X」），半分钟级显示「不到 1 分钟」。 */
 export function fmtRunDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return ''
   const min = Math.floor(ms / 60_000)

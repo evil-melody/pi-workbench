@@ -1,4 +1,4 @@
-/* G6/#69 M7 队列 strip：composer 上方的插话/排队条目（样式随组件抽离） */
+/* / 队列 strip：composer 上方的插话/排队条目（样式随组件抽离） */
 .queue-strip {
   display: flex;
   align-items: center;
@@ -49,7 +49,7 @@
   color: var(--text-faint);
 }
 
-/* #69 M7：条目 = 正文 + hover 操作组；拖拽源半透明，放置目标强调描边 */
+/* 条目 = 正文 + hover 操作组；拖拽源半透明，放置目标强调描边 */
 .queue-item {
   display: inline-flex;
   align-items: center;

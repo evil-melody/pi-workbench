@@ -451,6 +451,81 @@ pub fn extensions_remove(app: AppHandle, id: String) -> Result<Vec<ExtensionInfo
     Ok(list(&app))
 }
 
+/// 内置资源种子。专家 / 团队 / 技能定义随安装包分发，首次启动写入 app_config_dir。
+const SEED_RESOURCE_DIR: &str = "resources";
+const SEED_ASSETS_MARKER: &str = "seed-assets-v1";
+
+/// 种子资源候选目录：打包资源 → 源码树（dev）→ 可执行文件同级（兼容）。
+fn bundled_asset_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(d) = app.path().resource_dir() {
+        out.push(d.join(SEED_RESOURCE_DIR));
+    }
+    if let Ok(d) = std::env::var("CARGO_MANIFEST_DIR") {
+        out.push(Path::new(&d).join(SEED_RESOURCE_DIR));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(p) = exe.parent() {
+            out.push(p.join(SEED_RESOURCE_DIR));
+        }
+    }
+    out
+}
+
+/// 递归复制缺失文件。已存在文件保留用户改动，`.DS_Store` 不进包。
+fn copy_tree_missing(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == ".DS_Store" {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(name.as_ref());
+        if from.is_dir() {
+            copy_tree_missing(&from, &to)?;
+        } else if from.is_file() && !to.exists() {
+            fs::copy(&from, &to).map_err(|e| format!("复制内置资源失败 {}: {}", name, e))?;
+        }
+    }
+    Ok(())
+}
+
+/// 只跑一次的种子写入。marker 存在即跳过：用户删掉内置项后不会被下次启动复活。
+fn seed_assets_once(roots: &[PathBuf], config: &Path) -> Result<bool, String> {
+    let marker = config.join(SEED_ASSETS_MARKER);
+    if marker.exists() {
+        return Ok(false);
+    }
+    fs::create_dir_all(config).map_err(|e| e.to_string())?;
+    let targets = [
+        ("experts", config.join("experts")),
+        ("teams", config.join(".pi").join("teams")),
+        ("skills", config.join("skills")),
+    ];
+    for (name, dest) in targets {
+        let Some(src) = roots
+            .iter()
+            .map(|root| root.join(name))
+            .find(|dir| dir.is_dir())
+        else {
+            continue;
+        };
+        copy_tree_missing(&src, &dest)?;
+    }
+    fs::write(marker, "1").map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// 启动入口：把安装包里的专家 / 专家团 / 技能种子落到可写配置目录。
+pub fn seed_assets(app: &AppHandle) -> Result<(), String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    seed_assets_once(&bundled_asset_dirs(app), &config)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,6 +685,51 @@ registerCommand("search", "find", {});
 
     /// 回归：内核自动加载 agent 目录扩展、`--extension` 不能覆盖同名工具，
     /// 所以 dev 期源码扩展的修改只能靠 sync_default_file 的 mtime 刷新落进 agent 目录。
+    #[test]
+    fn seed_assets_once_copies_missing_and_keeps_user_files() {
+        let tmp = std::env::temp_dir().join(format!("pw-seed-assets-{}", std::process::id()));
+        let source_root = tmp.join("resources");
+        let config = tmp.join("config");
+        for sub in ["experts", "teams", "skills"] {
+            std::fs::create_dir_all(source_root.join(sub).join("nested")).unwrap();
+            std::fs::write(source_root.join(sub).join("a.json"), "{}").unwrap();
+            std::fs::write(source_root.join(sub).join("nested").join("b.md"), "b").unwrap();
+        }
+        std::fs::write(source_root.join("experts").join(".DS_Store"), "junk").unwrap();
+        std::fs::create_dir_all(config.join("experts")).unwrap();
+        std::fs::write(config.join("experts").join("a.json"), "user").unwrap();
+
+        assert_eq!(seed_assets_once(&[source_root.clone()], &config), Ok(true));
+        assert_eq!(std::fs::read_to_string(config.join("experts").join("a.json")).unwrap(), "user");
+        assert_eq!(std::fs::read_to_string(config.join("experts").join("nested").join("b.md")).unwrap(), "b");
+        assert_eq!(std::fs::read_to_string(config.join(".pi").join("teams").join("a.json")).unwrap(), "{}");
+        assert_eq!(std::fs::read_to_string(config.join("skills").join("nested").join("b.md")).unwrap(), "b");
+        assert!(!config.join("experts").join(".DS_Store").exists());
+        assert!(config.join(SEED_ASSETS_MARKER).exists());
+
+        std::fs::write(source_root.join("experts").join("a.json"), "changed").unwrap();
+        assert_eq!(seed_assets_once(&[source_root], &config), Ok(false));
+        assert_eq!(std::fs::read_to_string(config.join("experts").join("a.json")).unwrap(), "user");
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn copy_tree_missing_preserves_existing_files() {
+        let tmp = std::env::temp_dir().join(format!("pw-copy-tree-{}", std::process::id()));
+        let src = tmp.join("src");
+        let dst = tmp.join("dst");
+        std::fs::create_dir_all(src.join("deep")).unwrap();
+        std::fs::write(src.join("keep.md"), "source").unwrap();
+        std::fs::write(src.join("deep").join("new.md"), "new").unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(dst.join("keep.md"), "user").unwrap();
+
+        copy_tree_missing(&src, &dst).unwrap();
+        assert_eq!(std::fs::read_to_string(dst.join("keep.md")).unwrap(), "user");
+        assert_eq!(std::fs::read_to_string(dst.join("deep").join("new.md")).unwrap(), "new");
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
     #[test]
     fn sync_default_file_refreshes_stale_dest() {
         let tmp = std::env::temp_dir().join(format!("pw-sync-refresh-{}", std::process::id()));

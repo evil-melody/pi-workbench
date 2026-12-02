@@ -93,51 +93,42 @@ export function serveDist(distDir, port) {
 }
 
 /**
- * 运行链路图的几何体检：节点不重叠、连线不穿节点、文字不被裁、图不横向溢出。
+ * 运行链路树的行形体检（HTML tree-line 版，SVG 节点卡下线后的替身）。
  *
- * 全用 SVG 的 getBBox 读真实几何（不依赖截图比对），四个计数都为 0 才算可读；
+ * 行列表没有 getBBox 那套矩形几何，可读性病灶换了形态：文字墙顶破单行、
+ * 右缘耗时被挤出容器、行高漂移把整棵树挤成文氏图。四项计数全 0 才算可读；
  * visual-check 与 simulate-run-chain 共用一份，避免两套判定标准漂移。
+ *
+ * · tall：tree-line 实高越过 1.6 倍单行预算（ellipsis 失效被挤成两行）；
+ * · squeezed：.txt 有溢出量但计算样式没给截断（文字裸奔上屏）；
+ * · durOut：右缘 mono 耗时探出树容器内边距（等宽数字被挤压换行前兆）；
+ * · overflow：树容器横向滚动量（窄轨里溢出即不可读）。
  */
 export async function inspectRunGraph(graph) {
   return graph.evaluate((root) => {
-    const fmt = (b) => ({ x: b.x, y: b.y, w: b.width, h: b.height })
-    const boxes = [...root.querySelectorAll('.rg-node .rg-box')].map((el) => fmt(el.getBBox()))
-    const nodes = [...root.querySelectorAll('.rg-node')]
-    const bars = [...root.querySelectorAll('.rg-rail, .rg-stub')].map((el) => fmt(el.getBBox()))
-    const texts = nodes.flatMap((n) => {
-      const box = n.querySelector('.rg-box')
-      if (!box) return []
-      const b = box.getBBox()
-      return [...n.querySelectorAll('text')].map((el) => {
-        // 用 bbox 的左缘而不是 x 属性：右对齐的耗时（text-anchor:end）x 就是右缘，
-        // 按 x+w 算会把每一行都判成裁切。
-        const bb = el.getBBox()
-        return { w: bb.width, x: bb.x, limit: b.x + b.width }
-      })
-    })
-
-    let overlaps = 0
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i]
-        const b = boxes[j]
-        if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) overlaps += 1
+    const rows = [...root.querySelectorAll('.tree-line')]
+    let tall = 0
+    let squeezed = 0
+    let durOut = 0
+    const rootRect = root.getBoundingClientRect()
+    for (const r of rows) {
+      const cs = getComputedStyle(r)
+      const lh = parseFloat(cs.lineHeight) || 20
+      const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+      if (r.getBoundingClientRect().height > lh + pad + lh * 0.6) tall += 1
+      const txt = r.querySelector('.txt')
+      if (txt) {
+        const tcs = getComputedStyle(txt)
+        if (txt.scrollWidth > txt.clientWidth + 1 && tcs.textOverflow !== 'ellipsis') squeezed += 1
+      }
+      const dur = r.querySelector('.dur')
+      if (dur) {
+        const dr = dur.getBoundingClientRect()
+        if (dr.right > rootRect.right - 1) durOut += 1
       }
     }
-
-    // 连线只允许落在节点之间的空隙：与任一节点矩形有正面积交集即算穿线。
-    let crossings = 0
-    for (const l of bars) {
-      for (const b of boxes) {
-        const x = Math.max(0, Math.min(l.x + l.w, b.x + b.w) - Math.max(l.x, b.x))
-        const y = Math.max(0, Math.min(l.y + l.h, b.y + b.h) - Math.max(l.y, b.y))
-        if (x > 0.5 && y > 0.5) crossings += 1
-      }
-    }
-
-    const clipped = texts.filter((t) => t.x + t.w > t.limit - 1).length
     const overflow = root.scrollWidth - root.clientWidth
-    return { nodes: nodes.length, boxes: boxes.length, overlaps, crossings, clipped, overflow }
+    return { nodes: rows.length, tall, squeezed, durOut, overflow }
   })
 }
 

@@ -3,12 +3,10 @@ import type { ArtifactKind } from './useArtifacts'
 
 /**
  * Office 只读预览。
- *
  * 选型依据（均为真实可查的开源实现，非自造）：
- *   - docx → `docx-preview`（VolodymyrBaydalka/docxjs，Apache-2.0），还原 Word 原始版式。
- *   - xlsx → `xlsx`（SheetJS 0.18.5，Apache-2.0）解析后进 `sheet_to_html`。
- *   - pptx / pdf → 本轮不提供在线预览， UI 只给「用外部应用打开」，不承诺保真。
- *
+ * - docx → `docx-preview`（VolodymyrBaydalka/docxjs，Apache-2.0），还原 Word 原始版式。
+ * - xlsx → `xlsx`（SheetJS 0.18.5，Apache-2.0）解析后进 `sheet_to_html`。
+ * - pptx / pdf → 本轮不提供在线预览， UI 只给「外部打开」，不承诺保真。
  * 两个依赖都不轻（docx-preview 约 1MB），一律走动态导入，避免拖慢首屏。
  */
 
@@ -59,5 +57,5 @@ export async function officeToHtml(kind: ArtifactKind, dataUrl: string): Promise
       .join('')
   }
 
-  throw new Error(t('{0} 暂不支持在线预览，请用「用外部应用打开」', [kind.toUpperCase()]))
+  throw new Error(t('{0} 暂不支持在线预览，请用「外部打开」', [kind.toUpperCase()]))
 }

@@ -1,58 +1,44 @@
-/* 运行链路全景图：节点卡 + 左侧轨道连线。所有颜色/间距走既有令牌。 */
+/* 运行链路：轮头 + 缩进树行 + 行内细节。所有颜色/间距走既有令牌。 */
 .run-graph {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: var(--bg-panel);
   min-width: 0;
 }
 
-.rg-head {
+/* 轮头 = 状态词 + 任务标题 + 总时长：一行读完「哪一轮、跑了什么、多久」。 */
+.run-line {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.rg-title-main {
+  min-width: 0;
   font-size: var(--fs-meta);
   color: var(--text);
-  font-weight: 600;
-  flex: none;
 }
 
-.rg-summary {
-  font-size: var(--fs-micro);
-  color: var(--text-dim);
+.run-line .t {
   min-width: 0;
-  overflow-wrap: anywhere;
   flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rg-duration {
-  font-size: var(--fs-micro);
+.run-line .dur {
+  flex: none;
   color: var(--text-faint);
   font-family: var(--mono);
-  flex: none;
-}
-
-.rg-trunk {
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  background: transparent;
-  color: var(--text-dim);
   font-size: var(--fs-micro);
-  padding: 2px var(--sp-2);
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
 
-.rg-trunk:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+/* 轮头状态词：形状与色调全归基座 .st 六档，本页只留位。 */
+.run-line .rf-status {
+  flex: none;
 }
 
 .rg-note {
@@ -62,222 +48,276 @@
   line-height: var(--lh-section);
 }
 
-.rg-host {
-  width: 100%;
+.rg-rows {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
 }
 
-.rg-svg {
-  display: block;
-  width: 100%;
-}
-
-/* ── 连线：只走节点左侧的独立轨道，任何宽度都不会压到节点 ── */
-.rg-rail {
-  stroke: var(--border-strong);
-  stroke-width: 1.5;
-}
-
-.rg-rail.is-handoff {
-  stroke: var(--warn);
-  stroke-dasharray: 3 3;
-}
-
-.rg-stub {
-  stroke: var(--border-strong);
-  stroke-width: 1.5;
-}
-
-.rg-arrow {
-  fill: var(--border-strong);
-  stroke: none;
-}
-
-.rg-lane {
-  font-size: var(--fs-micro);
-  fill: var(--text-dim);
-  font-weight: 600;
-}
-
-.rg-lane-rule {
-  stroke: var(--border-soft);
-  stroke-width: 1;
-}
-
-.rg-handoff-text {
-  font-size: var(--fs-micro);
-  fill: var(--warn);
-}
-
-/* ── 节点卡 ── */
-.rg-node {
-  cursor: pointer;
-}
-
-.rg-box {
-  fill: var(--bg-elev);
-  stroke: var(--border);
-  stroke-width: 1;
-}
-
-.rg-node:hover .rg-box,
-.rg-node.is-selected .rg-box {
-  stroke: var(--accent);
-}
-
-.rg-node.is-selected .rg-box {
-  stroke-width: 1.5;
-}
-
-.rg-bar {
-  fill: var(--text-faint);
-}
-
-/* 层级：主干（请求/内核/结束）用底板色退后，模型/专家用主色，工具保持中性灰。 */
-.rg-node.is-backbone .rg-box {
-  fill: var(--bg);
-  stroke: var(--border-soft);
-}
-
-.rg-node.is-backbone .rg-node-title {
-  fill: var(--text-dim);
-  font-weight: 500;
-}
-
-.rg-node.is-backbone .rg-bar {
-  fill: var(--border-strong);
-}
-
-.rg-node.is-model .rg-bar,
-.rg-node.is-expert .rg-bar {
-  fill: var(--accent);
-}
-
-.rg-node.is-run .rg-bar {
-  fill: var(--accent);
-}
-
-.rg-node.is-failed .rg-bar {
-  fill: var(--danger);
-}
-
-.rg-node.is-blocked .rg-bar,
-.rg-node.is-timeout .rg-bar {
-  fill: var(--warn);
-}
-
-.rg-node.is-cancelled .rg-bar {
-  fill: var(--text-faint);
-}
-
-.rg-node.is-failed .rg-box {
-  stroke: var(--danger);
-}
-
-.rg-node.is-blocked .rg-box,
-.rg-node.is-timeout .rg-box {
-  stroke: var(--warn);
-}
-
-.rg-node.is-long .rg-box {
-  stroke: var(--accent);
-  stroke-dasharray: 4 2;
-}
-
-.rg-node-title {
+/* ── 树行：一行 = 一步，border-left 状态色承担层级 ────────────────── */
+.tree-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: 5px var(--sp-2) 5px var(--sp-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-dim);
   font-size: var(--fs-meta);
-  font-weight: 600;
-  fill: var(--text);
+  line-height: var(--lh-tight);
 }
 
-/* 副行 = 这一步在干什么；耗时单独贴右，与页面其它数值同源（--text-faint + tabular-nums）。 */
-.rg-node-meta {
-  font-size: var(--fs-micro);
-  fill: var(--text-dim);
+.tree-line .txt {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rg-node-dur {
+.tree-line .dur {
+  flex: none;
+  color: var(--text-faint);
+  font-family: var(--mono);
   font-size: var(--fs-micro);
-  fill: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 字形：状态图标位固定宽，长短标题不影响右缘对齐。 */
+.gl {
+  flex: none;
+  width: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.gl.g-ok {
+  color: var(--ok);
+}
+
+.gl.g-live {
+  color: var(--live);
+}
+
+.gl.g-bad {
+  color: var(--danger);
+}
+
+.gl.g-warn {
+  color: var(--warn);
+}
+
+.gl.g-dim {
+  color: var(--text-faint);
+}
+
+.spin {
+  animation: rg-spin var(--loop-spin, 1s) linear infinite;
+}
+
+@keyframes rg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 层级缩进：深度走 margin-left，border-left 状态线保持在每层左缘。 */
+.d1 {
+  margin-left: var(--sp-3);
+}
+
+.d2 {
+  margin-left: calc(var(--sp-3) * 2);
+}
+
+.d3 {
+  margin-left: calc(var(--sp-3) * 3);
+}
+
+.d4 {
+  margin-left: calc(var(--sp-3) * 4);
+}
+
+/* 节点行可点：hover 与选中给底色，不再描边（border-left 已是状态位）。 */
+.tree-line.rg-node {
+  cursor: pointer;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+@media (hover: hover) {
+  .tree-line.rg-node:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+
+.tree-line.rg-node.is-open {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* 状态色上左边线：坏行染红、门禁染 warn、中断留灰——层级读色不读形。 */
+.tree-line.rg-node.is-ok {
+  border-left-color: var(--ok);
+}
+
+.tree-line.rg-node.is-run {
+  border-left-color: var(--live);
+}
+
+.tree-line.rg-node.is-failed {
+  border-left-color: var(--danger);
+}
+
+.tree-line.rg-node.is-blocked,
+.tree-line.rg-node.is-timeout {
+  border-left-color: var(--warn);
+}
+
+.tree-line.rg-node.is-cancelled {
+  border-left-color: var(--border-strong);
+}
+
+/* 主干（专家接管等合成段）用主色，工具保持中性灰——层级靠色相家族分家。 */
+.tree-line.rg-node.is-expert {
+  color: var(--text);
+}
+
+.tree-line.rg-node.is-model {
+  border-left-color: var(--live);
+  color: var(--text);
+}
+
+.tree-line.rg-node.is-long {
+  border-left-style: dashed; /* 长跑节点虚线边是活体指示 */
+}
+
+.tree-line.rg-node.is-failed .txt {
+  color: var(--danger);
+}
+
+.tree-line.rg-node.is-blocked .txt,
+.tree-line.rg-node.is-timeout .txt {
+  color: var(--warn-ink);
+}
+
+/* ── 成员叶子：调度节点下的收口行，缩进一档、分支符入场 ──────────── */
+.tree-leaf {
+  border-left-color: var(--border-soft);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+.tree-leaf.is-ok {
+  border-left-color: var(--ok);
+}
+
+.tree-leaf.is-run {
+  border-left-color: var(--live);
+}
+
+.tree-leaf.is-bad {
+  border-left-color: var(--danger);
+}
+
+.br {
+  color: var(--text-faint);
+  margin-right: 2px;
+}
+
+.rg-leaf-meta {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
-.rg-node.is-failed .rg-node-meta {
-  fill: var(--danger);
+/* ── 状态注记：拆解降级 / 跳过 / 仅计划 / 等待日志 ────────────────── */
+.rg-note-line {
+  font-size: var(--fs-micro);
+  border-left-color: var(--border-soft);
 }
 
-.rg-node.is-blocked .rg-node-meta,
-.rg-node.is-timeout .rg-node-meta {
-  fill: var(--warn);
+.rg-note-line .gl {
+  font-size: var(--fs-micro);
+  line-height: 1;
 }
 
-/* ── 点开节点后的细节（HTML，不塞进 SVG，长文本可滚） ── */
-.rg-detail {
-  border-top: 1px solid var(--border-soft);
-  padding-top: var(--sp-2);
+.rg-note-line.nt-warn {
+  color: var(--warn-ink);
+  border-left-color: var(--warn);
+}
+
+.rg-note-line.nt-warn .gl {
+  color: var(--warn);
+}
+
+.rg-note-line.nt-dim {
+  color: var(--text-faint);
+}
+
+.rg-note-line.nt-run {
+  color: var(--live);
+  border-left-color: var(--live);
+}
+
+/* ── 泳道与交接：多 agent 流水线的低频分隔件，降灰细行 ───────────── */
+.rg-lane-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  min-width: 0;
-  /* 点节点后 scrollIntoView({block:'nearest'})：留出与图边缘的呼吸。 */
-  scroll-margin: var(--sp-3);
-}
-
-.rg-detail-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.rg-detail-title {
-  font-size: var(--fs-meta);
-  color: var(--text);
+  margin-top: var(--sp-1);
+  padding: 2px var(--sp-2);
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-dim);
+  font-size: var(--fs-micro);
   font-weight: 600;
 }
 
-.rg-detail-meta {
-  font-size: var(--fs-micro);
-  color: var(--text-dim);
-  font-family: var(--mono);
-}
-
-.rg-detail-body {
-  margin: 0;
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sp-1) var(--sp-2);
+.rg-handoff-line {
+  padding: 2px var(--sp-2);
+  color: var(--warn);
   font-size: var(--fs-micro);
 }
 
-.rg-detail-body dt {
+/* ── 行内细节：紧跟被点行了，sunken 底 + 左边线与行对齐 ──────────── */
+.tl-detail {
+  min-width: 0;
+  margin: 2px 0 var(--sp-1) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--r) var(--r) 0;
+  background: var(--bg-sunken);
+  font-size: var(--fs-micro);
+  /* 点行后 scrollIntoView({block:'nearest'})：留出与容器边缘的呼吸。 */
+  scroll-margin: var(--sp-3);
+}
+
+.tl-k {
+  margin-top: var(--sp-2);
   color: var(--text-faint);
 }
 
-.rg-detail-body dd {
-  margin: 0;
-  color: var(--text-dim);
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.rg-detail-body dd.is-error {
-  color: var(--danger);
+.tl-k:first-child {
+  margin-top: 0;
 }
 
 /* 空值不写 `—`：把「没有数据」的原因写出来，否则读者分不清是没渲染还是没数据。 */
-.rg-detail-body dd.is-why {
+.tl-detail .is-why {
+  margin: 2px 0 0;
   color: var(--text-faint);
+}
+
+.tl-detail .is-error {
+  margin: 2px 0 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 
 /* 参数 / stdout / 原始事件：限高自滚动。右侧面板空间窄，压到 96/112px
    （原 160/180px 会把一屏挤成两行 JSON，对齐 WorkBuddy 紧凑详情）。 */
 .rg-pre,
 .rg-raw {
-  margin: 0;
+  margin: 2px 0 0;
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--border-soft);
   border-radius: var(--r-sm);

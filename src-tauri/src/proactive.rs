@@ -39,6 +39,12 @@ const MAX_ATTEMPTS: u32 = 3;
 const POLICY_TTL_MS: u64 = 15 * 60 * 1000;
 /// 驻留后台时内核的空闲回收阈值。只回收，不影响调度 tick 与账本。
 const KERNEL_IDLE_MS: u64 = 5 * 60 * 1000;
+/// consolidation 低频步间隔：30 分钟一轮，与 10s tick 解耦。
+const CONSOLIDATE_INTERVAL_MS: u64 = 30 * 60 * 1000;
+/// 近重复合并的余弦阈值。误并比不并贵，取保守档；
+/// ponytail: 0.92 是 bge-m3 近重复经验值，换 embedding 模型须重标。
+const CONSOLIDATE_COSINE_THRESHOLD: f32 = 0.92;
+static LAST_CONSOLIDATE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 // ── 领域模型 ──────────────────────────────────────────────────
 
@@ -694,6 +700,18 @@ fn tick(app: &AppHandle) {
     let purged = crate::memory_store::purge_expired(app, now_ms());
     if purged > 0 {
         let _ = app.emit("memory://changed", purged);
+    }
+    // consolidation（S3）：向量聚类并近重复，败者打 merged:into 墓碑进 24h 窗口。
+    // 无向量缓存时 fail-closed 跳过（词面瞎合并会误删，代价更高）。
+    let tick_now = now_ms();
+    let last = LAST_CONSOLIDATE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if tick_now.saturating_sub(last) >= CONSOLIDATE_INTERVAL_MS {
+        LAST_CONSOLIDATE_MS.store(tick_now, std::sync::atomic::Ordering::Relaxed);
+        let merged =
+            crate::memory_vec::consolidate_once(app, CONSOLIDATE_COSINE_THRESHOLD, tick_now);
+        if merged > 0 {
+            let _ = app.emit("memory://changed", merged);
+        }
     }
     // 画像缓存按 mtime 失效；扩展在 before_agent_start 直接读这份只读视图。
     crate::memory_store::refresh_profile(app);

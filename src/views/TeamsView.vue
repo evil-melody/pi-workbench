@@ -2,10 +2,8 @@
 import { t } from '@/i18n'
 /**
  * 多智能体团队（团队编排运行态）。
- *
  * 读取 Rust 后端 `agent_teams_list`；新建走 `agent_team_create`（脱离 Pi 也能建，
  * 建出的团队定义会被 Pi 工具 `team_create`/`team_dispatch` 读取，形成人面 + agent 面闭环）。
- *
  * 成员键带前缀：`e:<expertId>` 才能让调度端读到专家人格并沿用该专家的工具门；
  * 技能 / 连接器只是标签。旧团队存纯标签时按普通成员展示。
  */
@@ -17,7 +15,8 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
-import AppCheckbox from '@/components/ui/AppCheckbox.vue'
+import AppSegmented from '@/components/ui/AppSegmented.vue'
+import AppSwitch from '@/components/ui/AppSwitch.vue'
 import RuntimeNote from '@/components/runtime/RuntimeNote.vue'
 import { describeIpcError } from '@/composables/useRuntime'
 import { fmtTokens } from '@/composables/piEvents'
@@ -28,6 +27,7 @@ import {
   type ExpertDefinition,
 } from '@/composables/useExperts'
 import { connectorsList, type ConnectorSummary } from '@/composables/useConnectors'
+import { clampTitle, failureReason } from '@/utils/teamRunLog'
 import {
   agentTeamsList,
   agentTeamCreate,
@@ -77,7 +77,7 @@ const formOnFailure = ref('stop')
 const formGates = ref<string[]>([])
 /** 成员级执行器 / 模型覆盖：显式能力边界 —— 选了什么就真跑什么。 */
 const formOverrides = ref<Record<string, { executor?: string; model?: string }>>({})
-/** 关卡与执行器是低频配置：默认折叠，只留一行摘要（用户「这个有啥用」）。 */
+/** 关卡与执行器是低频配置：默认折叠，只留一行摘要。 */
 const advOpen = ref(false)
 const advancedCount = computed(
   () => formGates.value.length + Object.keys(formOverrides.value).length,
@@ -91,15 +91,59 @@ const executorOptions = computed(() => [
 ])
 
 const strategyOptions = computed(() => [
-  { value: 'sequential', label: t('顺序 sequential') },
-  { value: 'parallel', label: t('并行 parallel') },
-  { value: 'debate', label: t('辩论 debate') },
+  { value: 'sequential', label: t('顺序') },
+  { value: 'parallel', label: t('并行') },
+  { value: 'debate', label: t('辩论') },
 ])
 const failureOptions = computed(() => [
   { value: 'stop', label: t('停止后续交接') },
   { value: 'continue', label: t('继续跑其余成员') },
   { value: 'retry', label: t('重试一次再停止') },
 ])
+
+/** 候选搜索：命中按组归并，空组压成一行计数，不再几十枚平铺成墙。 */
+const candQuery = ref('')
+/** 分组折叠态：按候选键前缀（e/s/c）各自开合。 */
+const groupOpen = ref<Record<string, boolean>>({ e: true, s: true, c: true })
+const KIND_LABEL: Record<string, () => string> = {
+  e: () => t('专家'),
+  s: () => t('技能'),
+  c: () => t('连接器'),
+}
+
+const groupedCandidates = computed(() => {
+  const q = candQuery.value.trim().toLowerCase()
+  const hits = q
+    ? candidates.value.filter(
+        (c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q),
+      )
+    : candidates.value
+  const order = ['e', 's', 'c'] as const
+  return order.map((p) => {
+    const all = candidates.value.filter((c) => c.key.startsWith(p + ':'))
+    const items = hits.filter((c) => c.key.startsWith(p + ':'))
+    return { prefix: p, label: KIND_LABEL[p](), total: all.length, items }
+  })
+})
+
+watch(dialog, (open) => {
+  if (!open) candQuery.value = ''
+})
+
+/** 圈序号：交接顺序一眼可读；超 20 名退化成数字。 */
+function ordChar(i: number): string {
+  return i < 20 ? String.fromCodePoint(0x2460 + i) : `${i + 1}`
+}
+
+/** 已选条内调序：序号即交接顺序，上下键步进交换。 */
+function moveMember(key: string, dir: -1 | 1) {
+  const i = selected.value.indexOf(key)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= selected.value.length) return
+  const next = [...selected.value]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  selected.value = next
+}
 
 const strategyText = (s: string | null) =>
   ({ sequential: t('顺序'), parallel: t('并行'), debate: t('辩论') })[s ?? 'sequential'] ?? s ?? t('顺序')
@@ -181,9 +225,23 @@ function openDialog() {
   formGates.value = []
   formOverrides.value = {}
   advOpen.value = false
+  manualOpen.value = false
   status.value = ''
   statusError.value = false
   dialog.value = true
+}
+
+/** 手动补充输入行的开合（有存量手动成员时强制可见）。 */
+const manualOpen = ref(false)
+
+/** 牵头人判定：显式选了牵头人，或未选时第一位顶上。 */
+function isLead(key: string): boolean {
+  return formLead.value ? formLead.value === key : selected.value[0] === key
+}
+
+/** 移出手动补充项：重写逗号串，保持 formCustom 与视图一致。 */
+function removeCustom(name: string) {
+  formCustom.value = customMembers.value.filter((v) => v !== name).join(', ')
 }
 
 /** 编辑：把现有定义回填到同一套表单，候选清单未加载完也不丢成员。 */
@@ -203,6 +261,7 @@ function openEdit(team: TeamEntry) {
   formOverrides.value = { ...(team.member_overrides ?? {}) }
   // 已有配置时直接展开，让用户看得见自己配过什么；没配置保持折叠。
   advOpen.value = formGates.value.length > 0 || Object.keys(formOverrides.value).length > 0
+  manualOpen.value = plain.length > 0
   status.value = ''
   statusError.value = false
   dialog.value = true
@@ -382,6 +441,8 @@ interface RunRow {
   member?: string
   /** 该成员消耗的 token（成本汇总）。 */
   tokens?: number
+  /** 差异化派发：该成员独享的子任务（牵头拆解命中时非空）。 */
+  subTask?: string
   /** 事件时间：运行记录按它重排，交接才不会沉底。 */
   at?: number
 }
@@ -518,9 +579,32 @@ const runsGrouped = computed(() => {
           replay: !!e.replay_of,
           member: e.member,
           tokens: e.tokens,
-          output: e.output ?? '',
+          // 失败行剥历史 journal 的 `成员「<原始键>」` 前缀（键不上屏）。
+          output: e.ok === false ? failureReason(e.output ?? '') : (e.output ?? ''),
           lead: !!e.lead,
           cancelled: !!e.cancelled,
+          subTask: typeof e.sub_task === 'string' ? e.sub_task : '',
+          at: e.at,
+        })
+      }
+      // 牵头拆解：一次运行一行「谁拿哪段」，降级回退广播也必须显示出来。
+      for (const e of events.filter((x) => x.type === 'plan')) {
+        const items = Array.isArray(e.items) ? e.items : []
+        if (!items.length && !e.degraded && e.skipped !== true) continue
+        const text = e.degraded
+          ? t('拆解降级：整任务广播给全部成员')
+          : e.skipped === true
+            ? t('单成员团队，未拆解')
+            : items
+                .map((i) => `${i.label || i.member}：${i.sub_task}`)
+                .join('；')
+        rows.push({
+          label: t('牵头拆解'),
+          ok: !e.degraded,
+          duration: '',
+          note: e.degraded ? String(e.error ?? '') : '',
+          output: text,
+          lead: true,
           at: e.at,
         })
       }
@@ -618,20 +702,20 @@ onMounted(() => {
     <header class="aops-head">
       <div class="aops-title">
         <h1>{{ t('多智能体团队') }}</h1>
-        <p class="muted">{{ t('协调器调度多名专家完成多步任务。成员直接复用已接入的能力系统（专家 / 技能 / 连接器）—— 即「专家·技能·连接器」那一块。建好的团队可在对话里用') }}<code>team_dispatch</code>{{ t('调度。') }}</p>
+        <p class="muted">{{ t('把几名专家组成一支小队，按步骤协作完成复杂任务。成员复用已配好的专家和技能；建好后，助手遇到多步任务会自动调度。') }}</p>
       </div>
       <div class="aops-meta">
         <span class="badge">{{ t('{0} 支 · {1} 名成员', [activeTeams.length, memberCount]) }}</span>
+        <AppButton variant="primary" class="btn primary" @click="openDialog()">
+          <AppIcon name="plus" :size="14" />{{ t('新建团队') }}</AppButton>
         <AppButton variant="icon" class="tool-btn" :disabled="busy" :title="t('刷新')" :aria-label="t('刷新团队')" @click="refresh()">
           <AppIcon name="refresh" :size="14" />
         </AppButton>
       </div>
     </header>
 
-    <div class="aops-toolbar">
-      <AppButton variant="primary" class="btn primary" @click="openDialog()">
-        <AppIcon name="plus" :size="14" />{{ t('新建团队') }}</AppButton>
-      <span v-if="status" class="aops-status" :class="{ err: statusError }">{{ status }}</span>
+    <div v-if="status" class="aops-toolbar">
+      <span class="aops-status" :class="{ err: statusError }">{{ status }}</span>
     </div>
 
     <ul
@@ -673,21 +757,25 @@ onMounted(() => {
           </span>
         </div>
         <div class="team-foot">
-          <span class="team-fact">{{ t('牵头 {0}', [labelOf(entry.lead ?? entry.members[0])]) }}</span>
-          <span v-if="entry.gates?.length" class="team-fact gate-fact">
-            {{ t('关卡 {0}', [entry.gates.length]) }}
-          </span>
-          <span
-            v-if="entry.member_overrides && Object.keys(entry.member_overrides).length"
-            class="team-fact"
-          >
-            {{ t('覆盖 {0}', [Object.keys(entry.member_overrides).length]) }}
-          </span>
-          <span class="team-fact">{{ failureText(entry.on_failure) }}</span>
-          <span class="team-fact">{{ t('调度 {0} 次', [entry.runs]) }}</span>
-          <AppButton variant="text" size="sm" class="team-runs" @click="openRuns(entry)">{{ t('运行记录') }}</AppButton>
-          <AppButton variant="text" size="sm" @click="openEdit(entry)">{{ t('编辑') }}</AppButton>
-          <AppButton variant="danger" size="sm" @click="requestDelete(entry)">{{ t('删除') }}</AppButton>
+          <div class="team-facts">
+            <span class="team-fact">{{ t('牵头 {0}', [labelOf(entry.lead ?? entry.members[0])]) }}</span>
+            <span v-if="entry.gates?.length" class="team-fact gate-fact">
+              {{ t('关卡 {0}', [entry.gates.length]) }}
+            </span>
+            <span
+              v-if="entry.member_overrides && Object.keys(entry.member_overrides).length"
+              class="team-fact"
+            >
+              {{ t('覆盖 {0}', [Object.keys(entry.member_overrides).length]) }}
+            </span>
+            <span class="team-fact">{{ failureText(entry.on_failure) }}</span>
+            <span class="team-fact">{{ t('调度 {0} 次', [entry.runs]) }}</span>
+          </div>
+          <div class="team-actions">
+            <AppButton variant="text" size="sm" class="team-runs" @click="openRuns(entry)">{{ t('运行记录') }}</AppButton>
+            <AppButton variant="text" size="sm" @click="openEdit(entry)">{{ t('编辑') }}</AppButton>
+            <AppButton variant="danger" size="sm" @click="requestDelete(entry)">{{ t('删除') }}</AppButton>
+          </div>
         </div>
       </li>
     </ul>
@@ -695,7 +783,7 @@ onMounted(() => {
     <div v-else-if="!statusError" class="empty-state">
       <div class="empty-icon"><AppIcon name="users" :size="20" /></div>
       <p class="empty-title">{{ t('还没有团队') }}</p>
-      <p class="empty-hint">{{ t('从专家 / 技能 / 连接器里挑成员组队，或在对话里用') }}<code>/team</code>{{ t('查看。') }}</p>
+      <p class="empty-hint">{{ t('从专家或技能里挑几名成员组队。建好后，助手遇到多步任务会自动调度。') }}</p>
       <div class="empty-actions">
         <AppButton variant="primary" @click="openDialog()">{{ t('新建团队') }}</AppButton>
       </div>
@@ -721,62 +809,131 @@ onMounted(() => {
     <AppModal
       :open="dialog"
       :title="dialogMode === 'edit' ? t('编辑团队') : t('新建团队')"
-      size="md"
+      size="lg"
       @close="dialog = false"
     >
       <label class="aops-row">
         <span>{{ t('团队名') }}</span>
         <AppInput v-model="formName" :placeholder="t('例如 发布小队')" />
       </label>
-      <label class="aops-row">
+      <div class="aops-row">
         <span>{{ t('协调策略') }}</span>
-        <AppSelect v-model="formStrategy" :options="strategyOptions" />
-      </label>
-      <label class="aops-row">
+        <AppSegmented v-model="formStrategy" :options="strategyOptions" />
+      </div>
+      <div class="aops-row">
         <span>{{ t('牵头人') }}</span>
         <AppSelect
           v-model="formLead"
           :options="leadOptions"
           :placeholder="t('默认第一位成员')"
         />
-      </label>
-      <label class="aops-row">
+      </div>
+      <div class="aops-row">
         <span>{{ t('成员失败时') }}</span>
-        <AppSelect v-model="formOnFailure" :options="failureOptions" />
-      </label>
-
-      <div class="dialog-block">
-        <span class="dialog-block-label">{{ t('成员（来自能力系统）') }}</span>
-        <div class="member-pick">
-          <div class="cand-list">
-            <AppButton
-              v-for="c in candidates"
-              :key="c.key"
-              variant="chip"
-              class="cand"
-              :class="{ on: selected.includes(c.key) }"
-              :aria-pressed="selected.includes(c.key)"
-              @click="toggle(c.key)"
-            >
-              <AppIcon :name="c.icon" :size="13" /> {{ c.label }}
-              <i class="cand-kind">{{ c.kind }}</i>
-            </AppButton>
-            <span v-if="candLoading" class="cand-hint">{{ t('读取候选中…') }}</span>
-            <span v-else-if="!candidates.length" class="cand-hint">{{ t('暂无可用专家 / 技能 / 连接器') }}</span>
-          </div>
-          <AppInput v-model="formCustom" :placeholder="t('或手动补充成员，逗号分隔')" />
-          <div v-if="selected.length" class="picked">
-            <span class="cand-label">{{ t('已选 {0}', [selected.length]) }}</span>
-            <span v-for="m in selected" :key="m" class="chip closeable" @click="toggle(m)">
-              {{ labelOf(m) }} <AppIcon name="close" :size="11" />
-            </span>
-          </div>
-        </div>
+        <AppSegmented v-model="formOnFailure" :options="failureOptions" />
       </div>
 
-      <!-- 关卡与执行器覆盖：按成员逐行配置（LoopForge human-gate + 显式能力边界）。
-           低频配置默认折叠：上方 chips 已经选过一次成员，整行重复铺开只会把
-           弹窗撑成两屏（用户截图红框「这个有啥用」）。摘要行说明它真的生效。 -->
+      <!-- 成员挑选：已选置顶带交接序号，候选按组折叠 + 搜索收口。 -->
+      <div class="member-block">
+        <div class="member-block-head">
+          <h4>{{ t('成员') }}</h4>
+          <span class="mb-cnt">{{ t('来自能力系统 · 已选 {0}', [memberKeys.length]) }}</span>
+          <span class="sp" />
+          <span class="mb-cnt">{{ t('点击加入，顺序即交接顺序') }}</span>
+        </div>
+
+        <div class="picked" :class="{ empty: !selected.length }">
+          <span v-if="!selected.length" class="cand-hint">{{ t('还没选成员。至少 1 名才能组队。') }}</span>
+          <span v-for="(m, i) in selected" :key="m" class="pick" :class="{ lead: isLead(m) }">
+            <button
+              type="button"
+              class="pick-move"
+              :disabled="i === 0"
+              :aria-label="t('上移一位')"
+              :title="t('上移一位')"
+              @click="moveMember(m, -1)"
+            >
+              ‹
+            </button>
+            <span class="ord">{{ ordChar(i) }}</span>
+            {{ labelOf(m) }}
+            <span v-if="isLead(m)" class="lead-tag">{{ t('牵头') }}</span>
+            <button
+              type="button"
+              class="pick-move"
+              :disabled="i === selected.length - 1"
+              :aria-label="t('下移一位')"
+              :title="t('下移一位')"
+              @click="moveMember(m, 1)"
+            >
+              ›
+            </button>
+            <button type="button" class="pick-x" :aria-label="t('移出 {0}', [labelOf(m)])" @click="toggle(m)">
+              <AppIcon name="close" :size="10" />
+            </button>
+          </span>
+          <span v-for="m in customMembers" :key="'c:' + m" class="pick custom">
+            {{ m }}
+            <span class="lead-tag manual-tag">{{ t('手动') }}</span>
+            <button type="button" class="pick-x" :aria-label="t('移出 {0}', [m])" @click="removeCustom(m)">
+              <AppIcon name="close" :size="10" />
+            </button>
+          </span>
+        </div>
+
+        <div class="mb-search">
+          <AppInput v-model="candQuery" :placeholder="t('搜索成员姓名')" />
+          <button
+            type="button"
+            class="mb-manual-toggle"
+            :class="{ on: manualOpen || !!formCustom }"
+            @click="manualOpen = !manualOpen"
+          >
+            {{ t('手动补充') }}
+          </button>
+        </div>
+        <AppInput
+          v-if="manualOpen || formCustom"
+          v-model="formCustom"
+          :placeholder="t('手动输入名称，逗号分隔')"
+          class="mb-manual-input"
+        />
+
+        <template v-if="candLoading">
+          <p class="cand-hint mb-loading">{{ t('读取候选中…') }}</p>
+        </template>
+        <template v-else-if="!candidates.length">
+          <p class="cand-hint mb-loading">{{ t('暂无可用专家 / 技能 / 连接器') }}</p>
+        </template>
+        <template v-else>
+          <div v-for="g in groupedCandidates" :key="g.prefix" class="mb-group" :class="{ collapsed: !groupOpen[g.prefix] }">
+            <button type="button" class="mb-group-head" :aria-expanded="groupOpen[g.prefix]" @click="groupOpen[g.prefix] = !groupOpen[g.prefix]">
+              <AppIcon :name="groupOpen[g.prefix] ? 'chevron-down' : 'chevron-right'" :size="11" />
+              <span>{{ g.label }}</span>
+              <span class="mb-gcnt">
+                {{ candQuery ? t('命中 {0} / 共 {1}', [g.items.length, g.total]) : g.total }}
+              </span>
+            </button>
+            <div v-show="groupOpen[g.prefix]" class="cand-list">
+              <AppButton
+                v-for="c in g.items"
+                :key="c.key"
+                variant="chip"
+                class="cand"
+                :class="{ on: selected.includes(c.key) }"
+                :aria-pressed="selected.includes(c.key)"
+                @click="toggle(c.key)"
+              >
+                {{ c.label }}
+                <i class="cand-kind">{{ c.kind }}</i>
+              </AppButton>
+              <span v-if="candQuery && !g.items.length" class="cand-hint">{{ t('该组无匹配') }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 关卡与执行器覆盖：按成员逐行配置，低频项默认折叠。 -->
       <div v-if="memberKeys.length" class="dialog-block">
         <button type="button" class="adv-head" :aria-expanded="advOpen" @click="advOpen = !advOpen">
           <AppIcon :name="advOpen ? 'chevron-down' : 'chevron-right'" :size="12" />
@@ -785,14 +942,15 @@ onMounted(() => {
           <span v-else class="adv-none">{{ t('默认：无人工关卡，执行器跟随专家定义') }}</span>
         </button>
         <p v-if="advOpen" class="cand-hint">
-          {{ t('勾选「关卡」的成员开跑前必须有人在面板放行；执行器默认跟随专家定义，覆盖后真按覆盖跑。') }}
+          {{ t('开「关卡」的成员跑完必须有人在面板放行；执行器默认跟随专家定义，覆盖后真按覆盖跑。') }}
         </p>
         <ul v-show="advOpen" class="member-cfg">
           <li v-for="m in memberKeys" :key="m" class="member-cfg-row">
             <span class="member-cfg-name" :title="m">{{ labelOf(m) }}</span>
-            <AppCheckbox
+            <AppSwitch
               :model-value="formGates.includes(m)"
               :label="t('关卡')"
+              label-position="left"
               @update:model-value="toggleGate(m)"
             />
             <AppSelect
@@ -812,6 +970,9 @@ onMounted(() => {
       </div>
 
       <template #footer>
+        <span class="aops-foot-hint">
+          {{ dialogMode === 'edit' ? t('改动只对下一次运行生效') : t('至少选择一名成员后可创建') }}
+        </span>
         <AppButton variant="text" class="aops-plain" @click="dialog = false">{{ t('取消') }}</AppButton>
         <AppButton variant="primary" class="btn primary" @click="submit()">
           {{ dialogMode === 'edit' ? t('保存') : t('创建') }}
@@ -826,7 +987,7 @@ onMounted(() => {
       @close="deleteTarget = null"
     >
       <p class="muted">{{ t('删除后团队不再出现在列表里，也不能再被调度；此前的运行记录会保留可查。') }}</p>
-      <p v-if="deleteTarget?.running" class="run-badge bad delete-warn">
+      <p v-if="deleteTarget?.running" class="delete-warn">
         {{ t('该团队正在运行。直接删除不会中断正在跑的子进程；建议先取消运行。') }}
       </p>
       <p v-if="deleteNotice" class="muted">{{ deleteNotice }}</p>
@@ -882,7 +1043,7 @@ onMounted(() => {
         </div>
       </section>
       <p v-if="!runsEvents.length && !runsLoading" class="runs-empty">
-        {{ t('还没有调度记录。在对话里用 team_dispatch 派发一次任务后，这里会按成员显示状态、耗时与产出。') }}
+        {{ t('还没有调度记录。让助手执行一次多步任务后，这里会按成员显示状态、耗时与产出。') }}
       </p>
       <div v-for="run in runsGrouped" :key="run.runId" class="run-block">
         <div class="run-head">
@@ -890,10 +1051,13 @@ onMounted(() => {
           <span v-if="runTokens(run.rows)" class="run-tokens" :title="t('本次运行所有成员的 token 消耗合计')">
             {{ t('消耗 {0} tokens', [fmtTokens(runTokens(run.rows))]) }}
           </span>
-          <span v-if="run.cancelled" class="run-badge warn">{{ t('已取消') }}</span>
-          <span v-else-if="run.aborted" class="run-badge bad">{{ t('已中断') }}</span>
-          <span v-else-if="run.ended" class="run-badge">{{ t('已结束') }}</span>
-          <span v-else class="run-badge warn">{{ t('未收口') }}</span>
+          <!-- 状态词口径：运行中优先于「未收口」——live 已算出却只喂取消键，
+               团队正在跑时被标成「未收口」，用户读作「卡住了」。统一走基座 .st。 -->
+          <span v-if="run.cancelled" class="st warn">{{ t('已取消') }}</span>
+          <span v-else-if="run.aborted" class="st bad">{{ t('已中断') }}</span>
+          <span v-else-if="run.live" class="st run">{{ t('运行中') }}</span>
+          <span v-else-if="run.ended" class="st ok">{{ t('已结束') }}</span>
+          <span v-else class="st warn">{{ t('未收口') }}</span>
           <AppButton
             v-if="run.live"
             variant="text"
@@ -926,7 +1090,9 @@ onMounted(() => {
             :title="t('节点级重放：只重跑这一名成员，产出写回运行记录')"
             @click="replayNode(row.member, run.runId)"
           >{{ t('重放此节点') }}</AppButton>
-          <p v-if="row.output" class="run-output">{{ row.output }}</p>
+          <!-- 子任务与产出都跨列，放在行内元信息之后，不打乱 grid 自动排布。 -->
+          <p v-if="row.subTask" class="run-sub" :title="clampTitle(row.subTask)">{{ t('子任务：{0}', [row.subTask]) }}</p>
+          <p v-if="row.output" class="run-output" :title="clampTitle(row.output)">{{ row.output }}</p>
         </div>
       </div>
     </AppModal>

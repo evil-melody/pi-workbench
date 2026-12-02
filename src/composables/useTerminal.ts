@@ -26,7 +26,7 @@ export function useTerminal(getCwd: () => string, getRoot: () => string) {
     lines.value.push({ stream: 'cmd', line: `$ ${cmd}` })
     running.value = true
     try {
-      // 根目录约束在后端执行（fs::resolve）；越界时 invoke 直接 reject。
+      // 根目录约束在后端执行（fs:resolve）；越界时 invoke 直接 reject。
       await invoke('term_exec', { id: activeId, cwd: getCwd(), cmd, root: getRoot() })
     } catch (e) {
       lines.value.push({ stream: 'err', line: String(e) })
@@ -38,7 +38,7 @@ export function useTerminal(getCwd: () => string, getRoot: () => string) {
     lines.value = []
   }
 
-  // AUDIT-003：term://output 与 term://done 两个监听必须随作用域成对退订，
+  // term://output 与 term://done 两个监听必须随作用域成对退订，
   // 否则面板卸载后仍往已废弃的 lines ref 推数据（监听泄漏）。
   // 只在组件/作用域内注册清理；裸调用（如单测）不注册，避免 Vue 告警。
   if (getCurrentScope()) {

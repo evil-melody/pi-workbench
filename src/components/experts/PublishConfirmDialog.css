@@ -1,5 +1,5 @@
 /* 发布确认弹窗 —— 把「谁点了确认、确认了什么、什么时候失效」摆到台面上。
-   AUDIT-022：pc-backdrop/pc-panel 与 modal-* 过渡随手搓弹层一并删除，
+   pc-backdrop/pc-panel 与 modal-* 过渡随手搓弹层一并删除，
    外壳由 AppModal 提供；这里只留面板内内容与按钮样式。 */
 
 .pc-head {

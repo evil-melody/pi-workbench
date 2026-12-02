@@ -29,7 +29,8 @@ const routes = [
   ['#/capabilities?tab=market', 'capabilities-market'],
   ['#/capabilities?tab=browser', 'capabilities-browser'],
   ['#/plugins', 'plugins'],
-  ['#/local-models', 'local-models'],
+  ['#/models', 'models-local'],
+  ['#/models?tab=remote', 'models-remote'],
   ['#/settings', 'settings'],
   ['#/no-such-page', 'not-found'],
 ]

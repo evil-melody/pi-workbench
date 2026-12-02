@@ -1,0 +1,20 @@
+{
+  "created_at": 1795081303835,
+  "gates": [],
+  "id": "7afdb09f33c1",
+  "lead": "e:aicoding-architecture-expert-team-lead",
+  "member_overrides": {},
+  "members": [
+    "e:aicoding-architecture-expert-team-lead",
+    "e:business-architect",
+    "e:system-architect",
+    "e:platform-architect",
+    "e:security-architect",
+    "e:product-story-designer",
+    "e:knowledge-ingest-engineer",
+    "e:research-analyst"
+  ],
+  "name": "AICoding 架构专家团",
+  "on_failure": "stop",
+  "strategy": "sequential"
+}

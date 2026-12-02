@@ -22,8 +22,8 @@ type ToolResult = { content: string; details?: unknown; terminate?: boolean }
 
 const TOOL = 'codebase-memory-mcp'
 
-/** 定位二进制：环境变量 > PATH > 常见安装位置。与 Rust 侧 `find_binary` 对齐。 */
-function findBinary(): string {
+/** 定位二进制：环境变量 > PATH > 常见安装位置。找不到返回 null，走 npm 按需回退。 */
+function findBinary(): string | null {
   const fromEnv = process.env.CODEBASE_MEMORY_MCP_PATH
   if (fromEnv && existsSync(fromEnv)) return fromEnv
 
@@ -41,18 +41,31 @@ function findBinary(): string {
     '/usr/bin/' + TOOL,
   ]
   for (const c of candidates) if (existsSync(c)) return c
-  throw new Error(`${TOOL} 未安装：请安装后重试，或设置 CODEBASE_MEMORY_MCP_PATH`)
+  return null
+}
+
+/**
+ * 新机器回退：npm 包只有 ~42KB，首次运行自动下载平台二进制并缓存。
+ * 与 Rust 侧 codebase.rs 的 NPM_FALLBACK_PKG 同版本；升级两处一起改。
+ */
+const NPM_FALLBACK_PKG = 'codebase-memory-mcp@0.12.1'
+
+function cliCommand(args: string[]): { command: string; args: string[] } {
+  const bin = findBinary()
+  if (bin) return { command: bin, args }
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+  return { command: npm, args: ['exec', '--yes', '--', NPM_FALLBACK_PKG, ...args] }
 }
 
 /** 运行一次 CLI 并取回文本结果（剥离 deprecation warning 等前导行）。 */
 function runCli(tool: string, args: Record<string, unknown>): string {
-  const bin = findBinary()
+  const cmd = cliCommand(['cli', '--json', tool, JSON.stringify(args)])
   let raw: string
   try {
     raw = execFileSync(
-      bin,
-      ['cli', '--json', tool, JSON.stringify(args)],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      cmd.command,
+      cmd.args,
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300_000 },
     )
   } catch (e: any) {
     // 非零退出码：把 stderr 透出来，而不是吞掉。
@@ -110,6 +123,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'codebase_status',
     label: '代码库索引状态',
+    promptSnippet: '查看当前目录是否已被代码知识图谱索引',
     description:
       '查看当前工作目录是否已被 codebase-memory-mcp 索引，以及节点/边数。未索引时提示先在工作台打开项目',
     parameters: {
@@ -143,6 +157,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'codebase_search',
     label: '代码库检索',
+    promptSnippet: '按关键词/正则检索代码库符号与文本',
     description: '在当前代码库里按关键词/正则检索符号与文本匹配（codebase-memory-mcp search_code）',
     parameters: {
       type: 'object',
@@ -178,6 +193,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'codebase_architecture',
     label: '代码库架构',
+    promptSnippet: '导出代码库架构概览（语言/包/入口点/依赖）',
     description: '导出当前代码库的架构概览（语言/包/入口点/依赖环等，codebase-memory-mcp get_architecture）',
     parameters: {
       type: 'object',
@@ -210,6 +226,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'codebase_query',
     label: '代码库图查询',
+    promptSnippet: '用 Cypher 查询代码知识图谱（依赖、调用、影响半径）',
     description: '用 Cypher 查询代码知识图谱（codebase-memory-mcp query_graph），如依赖、调用关系、影响半径',
     parameters: {
       type: 'object',

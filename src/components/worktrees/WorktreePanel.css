@@ -347,27 +347,7 @@
   white-space: nowrap;
 }
 
-.wtp-badge {
-  border-radius: var(--r-full);
-  font-size: var(--fs-micro);
-  padding: 1px 6px;
-  white-space: nowrap;
-}
-
-.wtp-badge.accent {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.wtp-badge.warn {
-  background: var(--warn-soft);
-  color: var(--warn-ink);
-}
-
-.wtp-badge.dim {
-  background: var(--bg-hover);
-  color: var(--text-dim);
-}
+/* 状态徽标吃基座 .st 胶囊（ui-kit.css），本地不另立色彩定义。 */
 
 .wtp-meta {
   color: var(--text-faint);

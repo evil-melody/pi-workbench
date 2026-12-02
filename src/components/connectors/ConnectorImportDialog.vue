@@ -2,11 +2,9 @@
 import { t } from '@/i18n'
 /**
  * 连接器导入弹窗（Cordis 思想：外部配置源 → 规范候选 → 主路径落库）。
- *
  * 只有一个导入源时不值得抽象；有第二个（Cursor / Claude Desktop 的 mcp.json）
  * 时，后端加一个 parse_* 纯函数、前端零改动——候选形状（ConnectorCandidate）
  * 与入参（ConnectorInput）已经是各源归一后的规范形态。
- *
  * 导入逐项走 connectorsCreate：校验、serverName 唯一、握手全部复用手工新建
  * 那条域路径，这里不写任何「批量落库」旁路。凭据不迁移，导入后自己配。
  */

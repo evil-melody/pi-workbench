@@ -28,7 +28,7 @@
 }
 
 .wd-p-center {
-  max-width: var(--page-max);
+  max-width: var(--col-read);
   margin: 0 auto;
   padding: var(--page-y) var(--page-x) var(--page-bottom);
 }
@@ -74,6 +74,15 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
   flex-shrink: 0;
+}
+
+/* 状态筛选器的标签——裸下拉看不出在筛什么。 */
+.wd-p-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
 }
 
 

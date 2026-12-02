@@ -1,12 +1,11 @@
 /**
- * HTML 白名单消毒器（AUDIT-012②）。
- *
+ * HTML 白名单消毒器。
  * artifact 预览内容来自内核/磁盘（markdown 渲染结果、office 还原 HTML），
  * 直接 `v-html` 等于把不可信内容当 HTML 执行——一个 `<script>` 或 `onerror=`
  * 就是 XSS。本模块在渲染前做三重过滤：
- *   ① 标签白名单（不在表内的脱去外壳保留文本，危险标签连同内容整体移除）；
- *   ② 属性白名单（`on*`/`style`/`id`/`srcdoc` 等一律剥除）；
- *   ③ URL scheme 白名单（`javascript:` / `data:text/html` 等一律剥除）。
+ * 标签白名单（不在表内的脱去外壳保留文本，危险标签连同内容整体移除）；
+ * 属性白名单（`on*`/`style`/`id`/`srcdoc` 等一律剥除）；
+ * URL scheme 白名单（`javascript:` / `data:text/html` 等一律剥除）。
  * 不引第三方依赖；Tauri webview 与 vitest jsdom 均有 DOMParser。
  */
 
@@ -39,7 +38,6 @@ const ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
 
 /**
  * style 属性内放行的 CSS 属性白名单。
- *
  * office 预览（docx-preview / sheet_to_html）靠内联样式做排版（列宽、对齐、
  * 字号），全剥 style 会让表格版式全废；但 style 又是 `url(javascript:)`
  * 类注入的入口，因此只放行纯排版属性，且值内出现 url(/expression/@ 即整条丢弃。
@@ -75,7 +73,7 @@ function escapeHtml(s: string): string {
  * （SVG 可携带脚本，img 上下文虽不执行，但不给机会）。
  */
 function isSafeUrl(raw: string): boolean {
-  // 去掉控制字符与空白：`java\tscript:` 这类混淆变体在 trim 后仍带 :，须先剥掉。
+  // 去掉控制字符与空白：`java\tscript:` 这类混淆变体在 trim 后仍带 ，须先剥掉。
   const v = raw.replace(/[\u0000-\u0020\s]+/g, '')
   if (!v) return true
   if (v.startsWith('#')) return true

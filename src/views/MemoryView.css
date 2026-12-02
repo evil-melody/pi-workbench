@@ -92,7 +92,19 @@
   border-radius: var(--r-full);
 }
 
-/* 语义向量检索面板（B5） */
+/* 类型徽标（profile:/world/experience 保留标签）：accent 软底区别于普通标签。 */
+.chip-badge {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* consolidation 证据链：被并入的条目在待撤销区标出去向。 */
+.chip-merged {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+/* 语义向量检索面板 */
 .vec-panel {
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -127,7 +139,7 @@
 .vec-bar .app-icon {
   color: var(--text-faint);
 }
-/* AUDIT-005：原生 input 换成 AppInput 后，选择器提到 `.vec-bar .vec-input`
+/* 原生 input 换成 AppInput 后，选择器提到 `.vec-bar .vec-input`
  * （0,3,0）压过 AppInput 自带 `.app-input`（0,2,0），检索框样式稳定生效。 */
 .vec-bar .vec-input {
   flex: 1;

@@ -1878,6 +1878,7 @@ mod tests {
                     "agent_team_update",
                     "agent_team_delete",
                     "agent_team_cancel",
+                    "agent_team_steer",
                     "agent_memory_list",
                     "agent_memory_store",
                     "agent_skillpool_list",

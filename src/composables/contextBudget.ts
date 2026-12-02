@@ -1,12 +1,10 @@
 import { t } from '@/i18n'
 /**
- * B4 上下文预算：prompt 前缀（taskContextPreamble 产物）拼接前的 token 计量与裁剪。
- *
+ * 上下文预算：prompt 前缀（taskContextPreamble 产物）拼接前的 token 计量与裁剪。
  * 之前 taskContext/引用资料是无差别整段拼进 prompt：项目指令一长、引用一多，
  * 上下文预算就被前缀吃光，正文反而没空间。这里提供 CJK 感知的粗估 + 按行
  * 优先级裁剪：项目名与指令优先保留，能力/引用清单超预算时截断并显式标注
  * 「已裁剪」——绝不让内核悄悄丢上下文，用户能看到裁剪发生了。
- *
  * 纯函数、无 Tauri 依赖，vitest 可直接跑（tests/contextBudget.spec.ts）。
  */
 
@@ -15,7 +13,7 @@ const CJK_TOKEN_RATIO = 0.75
 const LATIN_CHARS_PER_TOKEN = 4
 
 /** 前缀默认预算（token）。给正文留出绝对大头；内核上下文窗口不同模型差异大，
- * 这里只管「前缀别失控」，整窗预算属内核 autocompact 的职责（B3 已接原生 compact）。 */
+ * 这里只管「前缀别失控」，整窗预算属内核 autocompact 的职责。 */
 export const DEFAULT_PREAMBLE_BUDGET_TOKENS = 4000
 
 /** 单行硬上限：单行超长（如超长指令）时截断并标注。 */
@@ -56,7 +54,6 @@ function clampLine(line: string): string {
 
 /**
  * 按预算裁剪前缀。
- *
  * 行优先级：`[项目]`/`[配置修订`（元信息行）> 指令正文 > `[本次可用能力]` > `[本次引用]`。
  * 超预算时从最低优先级行开始丢/截，丢掉的行汇总成一条标注行（显式可见）。
  */

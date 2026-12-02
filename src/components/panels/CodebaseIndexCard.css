@@ -1,0 +1,51 @@
+/*
+ * 代码库索引卡（项目工作台「项目配置」页）。
+ * 与 .pw-pane-block 同族的文档流卡片形态，状态色走全局语义令牌。
+ */
+.ci-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  background: var(--bg-elev);
+}
+
+.ci-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.ci-title {
+  flex: none;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.ci-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已索引 / 失败是真状态，用状态色；索引中与未索引保持灰字。 */
+.ci-ready .ci-text {
+  color: var(--ok);
+}
+
+.ci-error .ci-text {
+  color: var(--danger);
+}
+
+.ci-indexing .ci-text {
+  color: var(--text-dim);
+}

@@ -1,168 +1,139 @@
 /*
- * 过程抽屉 = 对话壳 grid 的第二轨（F1）。收起时整块不占位（`display:none`），
- * 主内容干净回到 1fr；宽度只由 `.chat.aside-open` 的轨道决定，组件内不再写死 380px。
+ * 过程页签宽窗常驻右侧面板，窄窗接管中栏；两种形态共用同一份内容。
  */
 
 .trace-drawer {
   display: none;
+  position: relative;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--border);
-  background: var(--bg-panel);
+  background: var(--bg);
 }
 
 .trace-drawer.open {
   display: flex;
 }
 
-/* 窄窗：右列转 overlay，浮在主内容上（`.chat` 已 position:relative，脱离 grid 流）。
-   断点 1075 = 侧栏 296 + 右列下限 380 + 中栏 400（参考仓中栏最小宽度），
-   与 ChatView.css 同一个数。 */
-@media (max-width: 1075px) {
-  .trace-drawer.open {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: var(--chat-aside);
-    max-width: 100%;
-    z-index: 20;
-    box-shadow: var(--sh-2);
-  }
-}
+/* td-head / td-title / td-badge / td-close 已下线：
+   页签名与徽标在中栏 ct-tabs 上，收起 = 再点当前页签；抽屉头是纯重复行。 */
 
-/* ≤851：overlay 也让不出中栏 400（56 图标轨 + 380 面板 + 16 + 400 = 852），
-   面板整屏覆盖，中栏回到原宽。 */
-@media (max-width: 851px) {
-  .trace-drawer.open {
-    width: 100%;
-  }
-}
-
-.td-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-shrink: 0;
-  padding: var(--sp-2);
-  border-bottom: 1px solid var(--border);
-}
-
-.td-tabs {
+/*
+ * 段带（过程 | 文件）：抽屉首行，住在滚动容器外面 = 天然固定，
+ * 切段的把手不随正文漂走。底部一条分隔线，激活项 accent 下划线。
+ */
+.td-segs {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: 1;
-  min-width: 0;
-  /* 窄窗下 4 个标签的最小内容宽超过轨道宽（900px 时 304 > 267）：
-     改为横向滚动，避免末个标签压到右侧关闭按钮。宽窗无溢出，视觉不变。 */
-  overflow-x: auto;
-  /*
-   * macOS 覆盖式滚动条高度为 0，单看滚动条看不出还有内容：
-   * 溢出那一侧用 20px 渐隐提示。宽窗两档都是 0px，渐变退化为硬边，视觉不变。
-   */
-  --fade-l: 0px;
-  --fade-r: 0px;
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    #000 var(--fade-l),
-    #000 calc(100% - var(--fade-r)),
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    #000 var(--fade-l),
-    #000 calc(100% - var(--fade-r)),
-    transparent 100%
-  );
+  flex: none;
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg);
 }
 
-.td-tabs.fade-left {
-  --fade-l: 20px;
+.td-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: var(--row-h-mini);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  cursor: pointer;
 }
 
-.td-tabs.fade-right {
-  --fade-r: 20px;
+.td-seg.on {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  border-bottom-color: var(--accent);
 }
 
-/* 标签文字本身就是识别主体：图标一律不渲染，把横向留给文字与徽标。
-   高度走 28 紧凑档，与右侧关闭键同一档。 */
-.td-tab {
+.td-seg-cnt {
+  font-style: normal;
+  font-size: var(--fs-micro);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+/* 文件叠页签：一行 mono 短名 + ✕；溢出横向滚，页签不换行不截名——
+   名字本身就是辨识符，裁了等于没挂。 */
+.td-ftabs {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  height: 28px;
-  min-height: 28px;
-  /* 标签必须保内容宽：默认 flex-shrink 会把末个「并行工作区」压成「并行」，
-     容器 overflow-x:auto 反而永不触发（无溢出可滚）。 */
-  flex: 0 0 auto;
-  /* 六个页签合计 19 个汉字：内衬收到 4px 才能在最小内联宽 380 下不溢出。 */
-  padding: 0 var(--sp-1);
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-dim);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  gap: 4px;
+  flex: none;
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--border-soft);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.td-tab .app-icon {
+.td-ftabs::-webkit-scrollbar {
   display: none;
 }
 
-@media (hover: hover) {
-
-  .td-tab:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-}
-}
-
-.td-tab.on {
+/* wrap 承激活态视觉；两个 AppButton 是兄弟（button 套 button 非法，
+   点击会被浏览器打乱——ArtifactCard 同款结构）。 */
+.td-ftab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 2px 2px 2px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
   background: var(--bg-elev);
-  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+.td-ftab-wrap.on {
+  border-color: var(--accent);
   color: var(--text);
 }
 
-.td-badge {
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-full);
-  background: var(--accent-dim);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-}
-
-.td-close {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--r);
+.td-ftab {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
   background: transparent;
-  color: var(--text-dim);
+  padding: 0;
+  height: auto;
+  min-height: 0;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
   cursor: pointer;
 }
 
-@media (hover: hover) {
-
-  .td-close:hover {
-    border-color: var(--border);
-    background: var(--bg-hover);
-    color: var(--text);
+.td-ftab .nm {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.td-ftab-x {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.td-ftab-wrap.on .td-ftab-x {
+  color: var(--text-dim);
 }
 
 .td-body {
@@ -174,24 +145,24 @@
   overflow: auto;
 }
 
-/* 面板内衬统一由此提供：面板组件本身不再各写 padding（能力页另用页面内衬） */
+/* 文件段占屏时外层不滚：滚动权交给面板自己的 ar-body（吃满栏高、
+   头/页签/动作带钉住不漂）。过程段维持整列滚动。 */
+.td-body.files-live {
+  overflow: hidden;
+}
+
+/* 面板内衬统一由此提供；右栏窄，取消中栏的宽屏封顶。 */
 .td-pane {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
 }
 
-/* 390 窄屏六个页签共 19 个汉字：12px 字号 + 4px 内衬会溢出 29px，
-   末项被硬裁成「并行」。收一档字号与内衬，让六项全部可读而不靠滚动猜。 */
-@media (max-width: 480px) {
-  .td-tabs {
-    gap: 0;
-  }
-
-  .td-tab {
-    padding: 0 2px;
-    font-size: var(--fs-micro);
-  }
+.td-body > .activity-panel,
+.td-body > .agent-lanes,
+.td-body > .sess {
+  width: 100%;
 }

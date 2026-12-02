@@ -1,12 +1,10 @@
 <script setup lang="ts">
 /**
- * G6/#69 M7 队列 strip（纯展示层）：composer 上方的插话/排队条目。
- *
+ * / 队列 strip（纯展示层）：composer 上方的插话/排队条目。
  * 内容以内核 queue_update 回推为权威（props 只读），前端零副账；
  * 一切变更（拖拽重排 / ↑↓ / 编辑 / 删除 / 清空）翻译成事件抛给 ChatView，
  * 由那侧的 applyQueueOp 走 clear→快照→变更→重发编排（usePi 非单例，
  * 编排句柄只在 ChatView 的实例里，组件不碰 RPC）。
- *
  * 坐标系 = 扁平索引：steer 段在前（与内核消费顺序 steer→followUp 同序），
  * followUp 段接在其后；跨段拖拽即类型转换（排队项拖进插话段 = 下次注入）。
  * 拖拽态（源/目标）是纯 UI 瞬时态，活在组件内部。

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 /**
- * 404 兜底页（AUDIT-006）。
- *
+ * 404 兜底页。
  * 原来路由表没有 catch-all：hash 路由拼错 / 旧书签 / 外部链接指向不存在的路径时，
  * vue-router 静默不匹配，页面整片空白——用户得到的是「白屏」而不是「路走错了」。
  */

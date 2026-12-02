@@ -291,6 +291,107 @@ describe('buildRunChains', () => {
     expect(chain.stages[0].kind).toBe('request')
   })
 
+  it('团队调度工具段携带 teamRun（team_id + details.run_id 成对才挂）', () => {
+    const events = [
+      row({ type: 'run_start', runId: 'run-t', runStartedAt: 10, prompt: '派活', pi_ts: 10 }),
+      row({
+        type: 'tool_execution_start',
+        toolCallId: 'td1',
+        toolName: 'team_dispatch',
+        args: { team_id: 'team-abc', task: '干活' },
+        runId: 'run-t',
+        spanId: 'x-t',
+        parentSpanId: 'm-t',
+        spanKind: 'tool',
+        spanStartedAt: 20,
+        pi_ts: 20,
+      }),
+      row({
+        type: 'tool_execution_end',
+        toolCallId: 'td1',
+        toolName: 'team_dispatch',
+        args: { team_id: 'team-abc', task: '干活' },
+        result: {
+          content: [{ type: 'text', text: '已在后台派发' }],
+          details: { run_id: 'run-77', real: true },
+        },
+        runId: 'run-t',
+        spanId: 'x-t',
+        parentSpanId: 'm-t',
+        spanKind: 'tool',
+        spanStartedAt: 20,
+        spanEndedAt: 30,
+        pi_ts: 30,
+      }),
+      row({
+        type: 'tool_execution_start',
+        toolCallId: 'pl1',
+        toolName: 'bash',
+        args: { command: 'ls' },
+        runId: 'run-t',
+        spanId: 'x-p',
+        parentSpanId: 'm-t',
+        spanKind: 'tool',
+        spanStartedAt: 40,
+        pi_ts: 40,
+      }),
+      row({
+        type: 'tool_execution_end',
+        toolCallId: 'pl1',
+        toolName: 'bash',
+        result: { content: [{ type: 'text', text: 'ok' }] },
+        runId: 'run-t',
+        spanId: 'x-p',
+        parentSpanId: 'm-t',
+        spanKind: 'tool',
+        spanStartedAt: 40,
+        spanEndedAt: 50,
+        pi_ts: 50,
+      }),
+      row({ type: 'agent_settled', runId: 'run-t', runEndedAt: 60, runStatus: 'ok', pi_ts: 60 }),
+    ]
+    const stages = buildRunChains(events)[0].stages.filter((s) => s.kind === 'tool')
+    const team = stages.find((s) => s.key === 'run-t:x-t')!
+    expect(team.teamRun).toEqual({ teamId: 'team-abc', runId: 'run-77' })
+    // 普通工具没有关联，字段缺席而不是空对象
+    const plain = stages.find((s) => s.key === 'run-t:x-p')!
+    expect(plain.teamRun).toBeUndefined()
+  })
+
+  it('team_id 与 run_id 缺一即不挂：不成对的关联是猜', () => {
+    const events = [
+      row({ type: 'run_start', runId: 'run-u', runStartedAt: 10, prompt: '缺对', pi_ts: 10 }),
+      // 只有 team_id，返回没 details.run_id
+      row({
+        type: 'tool_execution_start',
+        toolCallId: 'u1',
+        toolName: 'team_dispatch',
+        args: { team_id: 'team-abc' },
+        runId: 'run-u',
+        spanId: 'xu1',
+        spanKind: 'tool',
+        spanStartedAt: 20,
+        pi_ts: 20,
+      }),
+      row({
+        type: 'tool_execution_end',
+        toolCallId: 'u1',
+        toolName: 'team_dispatch',
+        args: { team_id: 'team-abc' },
+        result: { content: [{ type: 'text', text: '运行 #ab12cd34' }] },
+        runId: 'run-u',
+        spanId: 'xu1',
+        spanKind: 'tool',
+        spanStartedAt: 20,
+        spanEndedAt: 30,
+        pi_ts: 30,
+      }),
+      row({ type: 'agent_settled', runId: 'run-u', runEndedAt: 40, runStatus: 'ok', pi_ts: 40 }),
+    ]
+    const tool = buildRunChains(events)[0].stages.find((s) => s.kind === 'tool')!
+    expect(tool.teamRun).toBeUndefined()
+  })
+
   it('createRunChainStore 在事件滑出缓冲后仍保留已出现过的节点', () => {
     const all = [
       row({ type: 'run_start', runId: 'run-s', runStartedAt: 1, prompt: '长任务', pi_ts: 1 }),

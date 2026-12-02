@@ -4,7 +4,6 @@ import { IN_TAURI } from '@/composables/usePi'
 
 /**
  * 「有任务在飞」的全局标记：侧栏运行记录据此在对应会话行上转圈。
- *
  * 只认 `pi://event` 的类型字段，不依赖组件树（侧栏不在 ChatView 的 provide 下），
  * 也不依赖某个对话页实例——主动任务这类没有对话页的运行同样能亮。
  */

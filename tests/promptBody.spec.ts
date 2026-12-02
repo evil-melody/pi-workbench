@@ -49,6 +49,21 @@ describe('splitPromptBody', () => {
     expect(splitPromptBody('a --- b').text).toBe('a --- b')
   })
 
+  it('剥掉团队派遣指令壳（无 preamble 时整包指令曾漏进用户气泡）', async () => {
+    const { DISPATCH_TASK_MARK, teamDispatchInstruction } = await import('@/utils/teamDispatch')
+    const wrapped = teamDispatchInstruction('abc123', '项目中还有什么问题。请全面检查')
+    const back = splitPromptBody(wrapped)
+    expect(back.text).toBe('项目中还有什么问题。请全面检查')
+    expect(back.text).not.toContain('team lead')
+    expect(back.text).not.toContain(DISPATCH_TASK_MARK.trim())
+  })
+
+  it('派遣壳 + preamble 叠加：两层都剥，只剩原文', async () => {
+    const { teamDispatchInstruction } = await import('@/utils/teamDispatch')
+    const wrapped = teamDispatchInstruction('abc123', '[项目上下文]\nxxx\n\n---\n\n帮我重构')
+    expect(splitPromptBody(wrapped).text).toBe('帮我重构')
+  })
+
   it('附件块后面还有别的内容：只取附件块之前为正文', () => {
     const body = '原文\n\n[附件 / attachments]\n- file: /x/a.ts'
     const back = splitPromptBody(body)

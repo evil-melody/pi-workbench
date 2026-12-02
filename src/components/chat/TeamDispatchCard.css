@@ -1,0 +1,510 @@
+/*
+ * 对话流派遣收据：卡片描边 + 状态胶囊 + 姓名·子任务单行 + 行尾耗时。
+ * 成员输出默认收起，点行尾箭头才在下方展开全文。
+ */
+.tdc {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+  margin: var(--sp-1) 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-elev);
+}
+
+.tdc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-meta);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.tdc .tdc-head {
+  min-height: var(--crow-h, 24px);
+}
+
+@media (hover: hover) {
+  .tdc-head:hover {
+    color: var(--text);
+  }
+}
+
+.tdc-kind {
+  flex: 0 0 auto;
+}
+
+.tdc-title {
+  flex: 0 1 auto;
+  display: flex;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.tdc-team {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tdc-live-tag {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 运行中右槽计数（效果图 .row-meta mono）：灰字数字，状态动画让位给账目。 */
+.tdc-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+
+.tdc-spin {
+  animation: tdc-spin var(--loop-spin, 1s) linear infinite;
+  color: var(--live);
+}
+
+@keyframes tdc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tdc-caret {
+  flex: 0 0 auto;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.tdc-caret.open {
+  transform: rotate(90deg);
+}
+
+.tdc-strategy {
+  margin: 4px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-faint);
+}
+
+/* 结论条有底有框：板里 .verdict 是软底块，裸字挂在卡底上跟成员区糊成一片。 */
+.tdc-verdict {
+  min-width: 0;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-body);
+}
+
+.tdc-verdict.ok {
+  background: var(--ok-soft);
+}
+
+.tdc-verdict.bad {
+  background: var(--danger-soft);
+}
+
+.tdc-verdict-sum {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.tdc-verdict.ok .tdc-verdict-sum {
+  color: var(--ok);
+}
+
+.tdc-verdict.bad .tdc-verdict-sum {
+  color: var(--danger);
+}
+
+.tdc-verdict-list {
+  margin: 2px 0 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+  color: var(--text-dim);
+}
+
+.tdc-verdict-list li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tdc-verdict-more {
+  color: var(--text-faint);
+}
+
+.tdc-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.tdc-list {
+  display: flex;
+  flex-direction: column;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 每成员一行一卡：行底分隔线（板 .receipt .row 同款）+ 上下 pad，
+   gap:2px 时相邻产出贴成文字墙——分不清谁的进度。 */
+.tdc-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--row-h);
+  padding: var(--sp-2) var(--sp-2);
+  /* border 档：暗色 --border-soft #2b2b2b 压卡底 #242424 只差 7 级灰，
+     分隔线形同虚设；--border #343434 两档都拉得开。 */
+  border-bottom: 1px solid var(--border);
+}
+
+.tdc-row:last-child {
+  border-bottom: 0;
+}
+
+.tdc-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-meta);
+}
+
+.tdc-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: var(--text);
+}
+
+.tdc-lead {
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  background: var(--bg-hover);
+  border-radius: var(--r-full);
+  padding: 1px 6px;
+}
+
+.tdc-sep {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+.tdc-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.tdc-right {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.tdc-time {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+
+.tdc-out-line {
+  /* 展开体缩进到内容列起笔 + 左缘细杠：它是「隶属上一行成员的附件」，
+     通栏平铺时跟下一条成员行分不清谁是谁的产出。 */
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  margin-top: 2px;
+  padding: var(--sp-2) 0 var(--sp-3) var(--sp-3);
+  /* 左杠取 strong：soft 档深色 #2b2b2b 压卡底 #242424 只剩 1 级灰，等于没画。 */
+  border-left: 2px solid var(--border-strong);
+}
+
+.tdc-out {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+}
+
+.tdc-out.full {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 成员展开态的 markdown 容器：它是「一份报告」不是「一行收据」，
+   字阶吃正文档（14px）而非 meta 12px——12px 长文挤成密不透风的砖墙；
+   段距按报告节奏放宽，元素族（p/ul/code/pre/table…）与 .tdc-final-body 共用 :deep 规则。 */
+.tdc-out-md {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  word-break: break-word;
+}
+
+.tdc-out-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sp-5);
+  padding: 0;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.tdc-out-toggle .open {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) {
+  .tdc-out-toggle:hover {
+    color: var(--accent);
+  }
+}
+
+.tdc-note {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+}
+
+.tdc-note.warn {
+  color: var(--warn);
+}
+
+/* ── 收口结果汇总（终稿直接摊卡上） ─────────────────────────── */
+.tdc-final {
+  min-width: 0;
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  background: var(--bg-panel);
+}
+
+.tdc-final-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-meta);
+  color: var(--ok);
+}
+
+.tdc-final-head .app-icon {
+  flex: 0 0 auto;
+}
+
+.tdc-final-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tdc-final-from {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+
+.tdc-final-act {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--sp-5);
+  padding: 0;
+  color: var(--text-faint);
+}
+
+@media (hover: hover) {
+  .tdc-final-act:hover {
+    color: var(--accent);
+  }
+}
+
+/* 终稿正文：与成员展开体同为「报告」语义，字阶吃正文档；
+   默认钳 10 行——报告再长也不许把卡片撑成文字墙，点开才读全文。 */
+.tdc-final-body {
+  margin-top: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 10;
+  -webkit-box-orient: vertical;
+}
+
+.tdc-final-body.open {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+}
+
+/* v-html 注入的 marked 输出归 scoped 样式管不到，:deep 打通元素族。 */
+.tdc-final-body :deep(p),
+.tdc-out-md :deep(p) {
+  margin: 0 0 var(--sp-3);
+}
+
+.tdc-final-body :deep(*:first-child),
+.tdc-out-md :deep(*:first-child) {
+  margin-top: 0;
+}
+
+.tdc-final-body :deep(*:last-child),
+.tdc-out-md :deep(*:last-child) {
+  margin-bottom: 0;
+}
+
+.tdc-final-body :deep(ul),
+.tdc-out-md :deep(ul),
+.tdc-final-body :deep(ol),
+.tdc-out-md :deep(ol) {
+  margin: var(--sp-2) 0;
+  padding-left: var(--sp-5);
+}
+
+.tdc-final-body :deep(li),
+.tdc-out-md :deep(li) {
+  margin: 2px 0;
+}
+
+/* 标题分层：h1/h2 抬到区块档，h3/h4 与正文同阶只加重量——
+   全档同 size 时标题跟正文糊成一片，读不出章节。 */
+.tdc-final-body :deep(h1),
+.tdc-out-md :deep(h1),
+.tdc-final-body :deep(h2),
+.tdc-out-md :deep(h2) {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-section);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-section);
+}
+
+.tdc-final-body :deep(h3),
+.tdc-out-md :deep(h3),
+.tdc-final-body :deep(h4),
+.tdc-out-md :deep(h4) {
+  margin: var(--sp-3) 0 var(--sp-2);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+}
+
+.tdc-final-body :deep(strong),
+.tdc-out-md :deep(strong) {
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+/* 行内码芯片：底色必须与卡底（--bg-elev）拉开一档，取 --bg-hover——
+   浅色下白上白等于没画；再补一圈细边保证两主题都看得见边界。 */
+.tdc-final-body :deep(code),
+.tdc-out-md :deep(code) {
+  font-family: var(--mono);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-soft);
+  padding: 1px var(--sp-1);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-ui);
+}
+
+.tdc-final-body :deep(pre),
+.tdc-out-md :deep(pre) {
+  max-width: 100%;
+  margin: var(--sp-3) 0;
+  /* 代码块底吃页底色：卡底是 --bg-elev/--bg-panel，浅色档两者都是白，
+     同色底等于没画框；--bg 在两主题下都比卡底拉开一档。 */
+  background: var(--bg);
+  padding: var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  overflow: auto;
+}
+
+.tdc-final-body :deep(pre code),
+.tdc-out-md :deep(pre code) {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-code);
+}
+
+.tdc-final-body :deep(blockquote),
+.tdc-out-md :deep(blockquote) {
+  margin: var(--sp-2) 0;
+  padding: 0 0 0 var(--sp-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-dim);
+}
+
+.tdc-final-body :deep(table),
+.tdc-out-md :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.tdc-final-body :deep(th),
+.tdc-out-md :deep(th),
+.tdc-final-body :deep(td),
+.tdc-out-md :deep(td) {
+  border: 1px solid var(--border-soft);
+  padding: 3px 8px;
+  text-align: left;
+}
+
+.tdc-final-toggle {
+  margin-top: var(--sp-1);
+}

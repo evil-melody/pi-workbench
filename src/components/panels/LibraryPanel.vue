@@ -2,13 +2,12 @@
 import { t } from '@/i18n'
 /**
  * 资料库 —— 面板版式与功能。
- *
  * 四个 tab 全部接后端，不再有「版式占位」：
- *   · 资料库：目录树 + 正文预览编辑，支持新建 / 导入 / 重命名 / 移动 / 删除 / 停用 / 发布 / 回滚；
- *   · 搜索：后端检索，命中带目录、类型、来源、修订、转换状态与段号位置；
- *   · 最近 / 输出：后端持久化的「最近打开 / 最近写入」，不是 localStorage。
+ * · 资料库：目录树 + 正文预览编辑，支持新建 / 导入 / 重命名 / 移动 / 删除 / 停用 / 发布 / 回滚；
+ * · 搜索：后端检索，命中带目录、类型、来源、修订、转换状态与段号位置；
+ * · 最近 / 输出：后端持久化的「最近打开 / 最近写入」，不是 localStorage。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { onTablistKeydown } from '@/composables/useTablist'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -53,6 +52,8 @@ import AppInput from '@/components/ui/AppInput.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppTextarea from '@/components/ui/AppTextarea.vue'
 import MemoryView from '@/views/MemoryView.vue'
+import { useCtxMenu } from '@/composables/useCtxMenu'
+import { focusFirstMenuItem, onMenuKeydown } from '@/composables/useMenuKeys'
 import { officeToHtml } from '@/composables/useOfficePreview'
 import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import type { ArtifactKind } from '@/composables/useArtifacts'
@@ -108,9 +109,77 @@ const dialogDir = ref('')
 const confirmDelete = ref(false)
 const revisions = ref<LibraryRevision[]>([])
 
+/* ── ：行尾 ⋯ 收纳 + 双视图 ──────────────
+ * 八个同权动作并排时眼睛判断不了先点哪个——保存/删除留行面，
+ * 其余六项收进 ⋯ 菜单（与侧栏项目菜单、运行记录菜单同一套 useCtxMenu）。
+ * 视图开关只管「资料库」页签：文档默认列表（读文字），素材默认网格（认封面）。 */
+const rowMenuEl = ref<HTMLElement | null>(null)
+const rowMenuAsset = ref<LibraryAssetView | null>(null)
+const { open: rowMenuOpen, style: rowMenuStyle, openAt: rowMenuOpenAt, close: rowMenuClose } = useCtxMenu(184)
+
+function openRowMenu(asset: LibraryAssetView, anchor: HTMLElement) {
+  rowMenuAsset.value = asset
+  rowMenuOpenAt(anchor)
+  void nextTick(() => focusFirstMenuItem(rowMenuEl.value))
+}
+
+/** 菜单项只发意图：动作全部复用预览区既有函数，目标资产先换成菜单行。 */
+async function rowAction(fn: (id: string) => unknown | Promise<unknown>) {
+  const a = rowMenuAsset.value
+  rowMenuClose()
+  if (!a) return
+  selectedId.value = a.id
+  await fn(a.id)
+}
+
+const isDocKind = (kind: string) => kind === 'markdown' || kind === 'text' || kind === 'html'
+const libView = ref<'list' | 'grid'>('list')
+
+/** 状态胶囊一张表（基座纪律：胶囊只装状态词，全义落 title）。 */
+function assetFlag(a: LibraryAssetView): { text: string; tone: string; title: string } | null {
+  if (a.draft) return { text: t('草稿'), tone: 'warn', title: t('草稿未发布，不会进入检索') }
+  if (!a.enabled) return { text: t('停用'), tone: 'dim', title: t('已停用，启用后才能读取正文') }
+  if (!a.searchable) return { text: t('未转换'), tone: 'bad', title: a.convert_error || t('转换失败，原件未改动') }
+  return null
+}
+
+/** 树行只拿得到 node：反查资产表复用同一张胶囊表，查不到（未登记）不挂。 */
+function nodeFlag(node: LibraryNode) {
+  if (!node.asset_id) return null
+  const a = assets.value.find((x) => x.id === node.asset_id)
+  return a ? assetFlag(a) : null
+}
+
+/** 网格封面的图标按资产 kind 走，与树内 fileIcon 同一张表。 */
+function fileIconOf(a: LibraryAssetView) {
+  switch (a.kind) {
+    case 'pdf':
+      return 'pdf'
+    case 'markdown':
+    case 'text':
+      return 'file'
+    case 'html':
+      return 'code'
+    case 'docx':
+      return 'doc'
+    case 'pptx':
+      return 'slide'
+    case 'other':
+      return 'table'
+    default:
+      return 'doc'
+  }
+}
+
 const selected = computed<LibraryAssetView | null>(
   () => assets.value.find((a) => a.id === selectedId.value) ?? null,
 )
+/** 目录树底部的「最近」组：最近打开前 5 条（refresh 拉的 marks 在本页签恒为 recent）。 */
+const recentMarks = computed(() => marks.value.slice(0, 5))
+/** 打开的文件类型决定默认视图：文档走列表，素材走网格。 */
+watch(selected, (a) => {
+  if (a) libView.value = isDocKind(a.kind) ? 'list' : 'grid'
+})
 const selectedPath = computed(() => {
   const p = (selected.value?.rel_path ?? '').split('/')
   return p.slice(0, -1).join('/') || '/'
@@ -159,6 +228,18 @@ async function loadTree(dir: string) {
 
 function rowsOf(dir: string): LibraryNode[] {
   return children.value[dir] ?? []
+}
+
+/** 选中资产后在目录树里揭示它：逐级展开祖先目录并拉子项，否则嵌套文件永远藏在折叠层下、命中点开也不高亮。 */
+async function revealInTree(a: LibraryAssetView) {
+  const segs = a.rel_path.split('/')
+  for (let i = 1; i < segs.length; i++) {
+    const dir = segs.slice(0, i).join('/')
+    expanded.value.add(dir)
+    if (!children.value[dir]) await loadTree(dir)
+  }
+  const parent = segs.length > 1 ? segs.slice(0, -1).join('/') : '/'
+  if (!children.value[parent]) await loadTree(parent)
 }
 
 async function toggleDir(node: LibraryNode) {
@@ -318,6 +399,16 @@ async function runSearch() {
 function openHit(hit: LibraryHit) {
   selectedId.value = hit.asset_id
   view.value = 'library'
+}
+
+/** 页头搜索回车：切到搜索页签；已在搜索页签时 watch 不重发，直接补一次检索。 */
+function goSearch() {
+  if (!keyword.value.trim()) return
+  if (view.value === 'search') {
+    void runSearch()
+    return
+  }
+  view.value = 'search'
 }
 
 async function openOriginal() {
@@ -495,12 +586,12 @@ watch(
   () => [view.value, keyword.value],
   async () => {
     if (view.value === 'search' && keyword.value.trim()) await runSearch()
-    if (view.value !== 'library') {
-      try {
-        marks.value = await libraryMarks(view.value === 'outputs' ? 'written' : 'recent')
-      } catch (e) {
-        status.value = describeLibraryError(e)
-      }
+    // 目录树底部也吃 marks（「最近」组）——切回资料库时必须重拉，
+    // 否则滞留上一个页签的 written 列表。
+    try {
+      marks.value = await libraryMarks(view.value === 'outputs' ? 'written' : 'recent')
+    } catch (e) {
+      status.value = describeLibraryError(e)
     }
   },
 )
@@ -508,6 +599,8 @@ watch(
 watch(selectedId, async (id) => {
   dirty.value = false
   if (!id) return
+  const a = assets.value.find((x) => x.id === id)
+  if (a) await revealInTree(a)
   try {
     await loadPreview(id)
   } catch (e) {
@@ -543,24 +636,52 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
 
 <template>
   <section class="wd-library">
-    <header class="lib-header">
-      <div class="lib-title">
-        <h1>{{ t('资料库') }}</h1>
-        <p v-if="view !== 'memory'" class="muted">{{ t('浏览、检索并维护项目内的文件资产。原件始终保留，检索文本只是产物。') }}</p>
+    <header v-if="view !== 'memory'" class="page-head lib-header">
+      <div>
+        <h1 class="page-title">{{ t('资料库') }}</h1>
+        <p class="page-sub">{{ t('浏览、检索并维护项目内的文件资产。原件始终保留，检索文本只是产物。') }}</p>
       </div>
-      <div v-if="stats" class="lib-quota">
-        <span class="quota-text">
-          {{ t('{0} 份 · {1} / {2}', [stats.asset_count, formatBytes(stats.used_bytes), formatBytes(stats.max_total_bytes)]) }}
-        </span>
-        <div class="quota-bar" role="img" :aria-label="t('已用 {0}', [formatBytes(stats.used_bytes)])">
-          <!-- 功能性动态值（配额比例），豁免纯样式抽离铁律：CSS 变量传值 -->
-          <span :style="{ '--quota-w': `${usedRatio * 100}%` }"></span>
+      <div class="lib-quota-col">
+        <div v-if="stats" class="lib-quota">
+          <span class="quota-text">
+            {{ t('{0} 份 · {1} / {2}', [stats.asset_count, formatBytes(stats.used_bytes), formatBytes(stats.max_total_bytes)]) }}
+          </span>
+          <div class="quota-bar" role="img" :aria-label="t('已用 {0}', [formatBytes(stats.used_bytes)])">
+            <!-- 功能性动态值（配额比例），豁免纯样式抽离铁律：CSS 变量传值 -->
+            <span :style="{ '--quota-w': `${usedRatio * 100}%` }"></span>
+          </div>
+        </div>
+        <div class="page-actions">
+          <!-- 页头全文搜索：回车切到搜索页签并立即检索；搜索页签内由自带输入承担，不重复。 -->
+          <AppInput
+            v-model="keyword"
+            class="lib-head-search"
+            :placeholder="t('搜索资料库全文')"
+            @keyup.enter="goSearch"
+          />
+          <AppButton
+            v-if="view === 'library'"
+            variant="secondary"
+            :title="t('导入外部文件')"
+            @click="openImport()"
+          >
+            <AppIcon name="upload" :size="14" />{{ t('导入') }}</AppButton>
+          <AppButton
+            v-if="view === 'library'"
+            variant="primary"
+            :title="t('在当前目录下新建草稿')"
+            @click="openCreate()"
+          >
+            <AppIcon name="folder-plus" :size="14" />{{ t('新建草稿') }}</AppButton>
+          <AppButton variant="icon" :title="t('刷新')" :aria-label="t('刷新资料库')" :disabled="busy" @click="refresh()">
+            <AppIcon name="refresh" :size="14" />
+          </AppButton>
         </div>
       </div>
     </header>
 
     <div class="lib-toolbar">
-      <nav class="lib-tabs" role="tablist" :aria-label="t('资料库视图')" @keydown="onTablistKeydown">
+      <nav class="lib-tabs" data-osb-off role="tablist" :aria-label="t('资料库视图')" @keydown="onTablistKeydown">
         <AppButton
           v-for="v in views"
           :key="v.key"
@@ -576,31 +697,6 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
           {{ v.label }}
         </AppButton>
       </nav>
-      <div class="lib-tools">
-        <!-- 记忆 tab 的检索由记忆层自己负责，这里的资料库检索框不适用。 -->
-        <AppInput
-          v-if="view === 'search'"
-          v-model="keyword"
-          :placeholder="t('搜索资料库全文')"
-        />
-        <AppButton
-          v-if="view === 'library'"
-          variant="secondary"
-          :title="t('在当前目录下新建草稿')"
-          @click="openCreate()"
-        >
-          <AppIcon name="folder-plus" :size="14" />{{ t('新建') }}</AppButton>
-        <AppButton
-          v-if="view === 'library'"
-          variant="secondary"
-          :title="t('导入外部文件')"
-          @click="openImport()"
-        >
-          <AppIcon name="upload" :size="14" />{{ t('导入') }}</AppButton>
-        <AppButton variant="icon"  :title="t('刷新')" :aria-label="t('刷新资料库')" :disabled="busy" @click="refresh()">
-          <AppIcon name="refresh" :size="14" />
-        </AppButton>
-      </div>
     </div>
 
     <!-- 记忆 tab 下资料库自身的加载错误与本页无关，交给内嵌的记忆视图表达状态。 -->
@@ -659,7 +755,7 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
             <div class="hit-top">
               <AppIcon name="search" :size="12" />
               <span class="tree-name" :title="hit.name">{{ hit.name }}</span>
-              <span class="hit-convert" :class="{ bad: hit.convert_status !== 'ready' }">
+              <span class="hit-convert st" :class="hit.convert_status !== 'ready' ? 'bad' : 'ok'">
                 {{ convertStatusText(hit.convert_status) }}
               </span>
             </div>
@@ -707,72 +803,182 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
       </aside>
 
       <aside v-else class="lib-tree">
-        <div class="tree-head"><span class="muted">{{ t('目录') }}</span></div>
-        <ul class="tree-list">
-          <li
-            v-for="item in renderTree('/')"
-            :key="item.node.path"
-            class="tree-node"
-            :class="{ active: item.node.asset_id && item.node.asset_id === selectedId, dir: item.node.is_dir }"
-            :style="{ '--tree-indent': `${12 + item.depth * 16}px` }"
-            @click="openNode(item.node)"
-          >
-            <AppIcon :name="fileIcon(item.node)" :size="14" />
-            <span class="tree-name" :title="item.node.name">{{ item.node.name }}</span>
-            <span
-              v-if="item.node.asset_id && assets.find((a) => a.id === item.node.asset_id)?.draft"
-              class="tree-flag"
-            >{{ t('草稿') }}</span>
-            <span
-              v-else-if="
-                item.node.asset_id &&
-                assets.find((a) => a.id === item.node.asset_id) &&
-                !assets.find((a) => a.id === item.node.asset_id)?.enabled
-              "
-              class="tree-flag off"
-            >{{ t('停用') }}</span>
-          </li>
-          <li v-if="!rowsOf('/').length" class="empty-state is-compact">
-            <span class="empty-icon"><AppIcon name="folder" :size="16" /></span>
-            <p class="empty-title">{{ t('还没有文件，先新建一个草稿') }}</p>
-          </li>
-        </ul>
+        <div class="tree-scroll">
+          <div class="tree-head">
+            <span class="muted">{{ t('目录') }}</span>
+            <!-- 双视图开关：文档默认列表（认文字），素材默认网格（认封面）。 -->
+            <span class="tree-view-switch" role="group" :aria-label="t('切换视图')">
+              <AppButton
+                variant="icon"
+                class="tv-btn"
+                :class="{ on: libView === 'list' }"
+                :title="t('列表')"
+                :aria-pressed="libView === 'list'"
+                @click="libView = 'list'"
+              >
+                <AppIcon name="list" :size="13" />
+              </AppButton>
+              <AppButton
+                variant="icon"
+                class="tv-btn"
+                :class="{ on: libView === 'grid' }"
+                :title="t('网格')"
+                :aria-pressed="libView === 'grid'"
+                @click="libView = 'grid'"
+              >
+                <AppIcon name="grid" :size="13" />
+              </AppButton>
+            </span>
+          </div>
+          <ul v-if="libView === 'list'" class="tree-list">
+            <li
+              v-for="item in renderTree('/')"
+              :key="item.node.path"
+              class="tree-node"
+              :class="{ active: item.node.asset_id && item.node.asset_id === selectedId, dir: item.node.is_dir }"
+              :style="{ '--tree-indent': `${12 + item.depth * 16}px` }"
+              @click="openNode(item.node)"
+            >
+              <AppIcon :name="fileIcon(item.node)" :size="14" />
+              <span class="tree-name" :title="item.node.name">{{ item.node.name }}</span>
+              <span
+                v-if="nodeFlag(item.node)"
+                class="tree-flag st"
+                :class="nodeFlag(item.node)!.tone"
+                :title="nodeFlag(item.node)!.title"
+              >{{ nodeFlag(item.node)!.text }}</span>
+            </li>
+            <li v-if="!rowsOf('/').length" class="empty-state is-compact">
+              <span class="empty-icon"><AppIcon name="folder" :size="16" /></span>
+              <p class="empty-title">{{ t('还没有文件，先新建一个草稿') }}</p>
+            </li>
+          </ul>
+          <!-- 网格视图：扁平资产卡，图标即封面缩略；行尾 ⋯ 与列表同一套动作。 -->
+          <div v-else class="lib-grid">
+            <article
+              v-for="a in assets"
+              :key="a.id"
+              class="lib-grid-card"
+              :class="{ active: a.id === selectedId }"
+              @click="openAsset(a.id)"
+            >
+              <span class="lg-cover"><AppIcon :name="fileIconOf(a)" :size="26" /></span>
+              <span class="lg-name" :title="a.name">{{ a.name }}</span>
+              <span class="lg-meta">{{ a.dir }} · {{ formatBytes(a.size) }}</span>
+              <span
+                v-if="assetFlag(a)"
+                class="lg-flag st"
+                :class="assetFlag(a)!.tone"
+                :title="assetFlag(a)!.title"
+              >{{ assetFlag(a)!.text }}</span>
+              <AppButton
+                variant="icon"
+                class="lg-more"
+                :title="t('更多操作')"
+                aria-haspopup="menu"
+                :aria-expanded="rowMenuOpen && rowMenuAsset?.id === a.id"
+                @click.stop="openRowMenu(a, $event.currentTarget as HTMLElement)"
+              >
+                <AppIcon name="more-horizontal" :size="13" />
+              </AppButton>
+            </article>
+            <p v-if="!assets.length" class="empty-state is-compact">
+              <span class="empty-icon"><AppIcon name="folder" :size="16" /></span>
+              <span class="empty-title">{{ t('还没有文件，先新建一个草稿') }}</span>
+            </p>
+          </div>
+
+          <!-- 「最近」分组：后端持久化的最近打开，点开即选中；树列表滚动时随内容一起走。 -->
+          <div class="tree-recent">
+            <div class="tree-subhead muted">{{ t('最近') }}</div>
+            <ul class="tree-list">
+              <li
+                v-for="m in recentMarks"
+                :key="m.id"
+                class="tree-node"
+                :class="{ active: m.id === selectedId }"
+                @click="openAsset(m.id)"
+              >
+                <AppIcon name="clock" :size="14" />
+                <span class="tree-name" :title="m.name">{{ m.name }}</span>
+                <span class="tree-badge">{{ m.dir }}</span>
+              </li>
+              <li v-if="!recentMarks.length" class="tree-none muted">{{ t('还没有打开记录') }}</li>
+            </ul>
+          </div>
+
+          <!-- mint 注记：本地/云端记忆的边界一句话讲清，不留想象空间。 -->
+          <p class="tree-callout">
+            <AppIcon name="database" :size="13" />
+            <span>{{ t('本地记忆保存在资料库；云端记忆依赖账户体系，当前版本不提供。') }}</span>
+          </p>
+        </div>
       </aside>
 
       <section v-if="selected" class="lib-preview">
         <div class="preview-head">
           <div class="preview-title">
             <AppIcon name="file" :size="14" /> {{ selected.name }}
-            <span v-if="selected.draft" class="preview-flag">{{ t('草稿') }}</span>
-            <span v-if="dirty" class="preview-dirty">{{ t('未保存') }}</span>
+            <span v-if="selected.draft" class="preview-flag st warn" :title="t('草稿未发布，不会进入检索')">{{ t('草稿') }}</span>
+            <span v-if="dirty" class="preview-dirty st run">{{ t('未保存') }}</span>
           </div>
           <div class="preview-actions">
-            <!-- 动作分级：保存是主动作（primary），删除是危险动作，其余维护动作收成文字按钮。
-                 八个同权描边胶囊并排时，眼睛无法判断先点哪个。 -->
+            <!-- 动作分级：保存 / 删除留行面，其余六个收进行尾 ⋯。 -->
             <AppButton variant="primary" :disabled="!dirty" @click="save()">
               <AppIcon name="check" :size="14" />{{ t('保存') }}</AppButton>
-            <AppButton variant="text" :title="t('重命名')" @click="openRename()">
-              <AppIcon name="edit" :size="14" />{{ t('重命名') }}</AppButton>
-            <AppButton variant="text" :title="t('移动到其它目录')" @click="openMove()">
-              <AppIcon name="corner-down-left" :size="14" />{{ t('移动') }}</AppButton>
-            <AppButton
-              v-if="selected.draft"
-              variant="text"
-              :disabled="!selected.enabled"
-              :title="selected.enabled ? t('发布') : t('停用状态下发布也不会进入检索')"
-              @click="publish()">
-              <AppIcon name="upload" :size="14" />{{ t('发布') }}</AppButton>
-            <AppButton variant="text" @click="toggleEnabled()">
-              <AppIcon name="lock" :size="14" /> {{ selected.enabled ? t('停用') : t('启用') }}
-            </AppButton>
-            <AppButton variant="text" :title="t('查看修订并回滚')" @click="openRevisions()">
-              <AppIcon name="corner-down-left" :size="14" />{{ t('修订') }}</AppButton>
-            <AppButton variant="text" @click="openOriginal()">
-              <AppIcon name="external" :size="14" />{{ t('原件') }}</AppButton>
             <AppButton variant="danger" :title="t('删除资料')" @click="confirmDelete = true">
               <AppIcon name="trash" :size="14" />{{ t('删除') }}</AppButton>
+            <AppButton
+              variant="icon"
+              class="preview-more"
+              :title="t('更多操作')"
+              aria-haspopup="menu"
+              :aria-expanded="rowMenuOpen"
+              @click.stop="openRowMenu(selected, $event.currentTarget as HTMLElement)"
+            >
+              <AppIcon name="more-horizontal" :size="15" />
+            </AppButton>
           </div>
         </div>
+
+        <!-- 行尾 ⋯ 菜单：与侧栏项目菜单、运行记录菜单同一套骨架（useCtxMenu）。 -->
+        <Teleport to="body">
+          <div
+            v-if="rowMenuOpen && rowMenuAsset"
+            ref="rowMenuEl"
+            class="ctx-menu"
+            :style="rowMenuStyle"
+            role="menu"
+            @keydown="onMenuKeydown"
+          >
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="rowAction(() => openRename())">
+              <AppIcon name="edit" :size="15" /><span>{{ t('重命名') }}</span>
+            </AppButton>
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="rowAction(() => openMove())">
+              <AppIcon name="corner-down-left" :size="15" /><span>{{ t('移动') }}</span>
+            </AppButton>
+            <AppButton
+              v-if="rowMenuAsset.draft"
+              variant="menu-item"
+              class="ctx-menu-item"
+              role="menuitem"
+              :disabled="!rowMenuAsset.enabled"
+              :title="rowMenuAsset.enabled ? '' : t('停用状态下发布也不会进入检索')"
+              @click="rowAction(() => publish())"
+            >
+              <AppIcon name="upload" :size="15" /><span>{{ t('发布') }}</span>
+            </AppButton>
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="rowAction(() => toggleEnabled())">
+              <AppIcon name="lock" :size="15" /><span>{{ rowMenuAsset.enabled ? t('停用') : t('启用') }}</span>
+            </AppButton>
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="rowAction(() => openRevisions())">
+              <AppIcon name="history" :size="15" /><span>{{ t('修订') }}</span>
+            </AppButton>
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="rowAction(() => openOriginal())">
+              <AppIcon name="external" :size="15" /><span>{{ t('原件') }}</span>
+            </AppButton>
+          </div>
+        </Teleport>
 
         <div class="preview-meta">
           <span>{{ t('目录 {0}', [selected.dir]) }}</span>
@@ -803,13 +1009,15 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
         </div>
       </section>
 
-      <!-- 未选中文件时的详情占位：master-detail 缺右栏会让左树孤零零贴边、
-           右侧整片裸底（2026-11-22 宽屏逐页审查发现）。与骨架态同构，
-           数据回来只换内容不换版式。 -->
+      <!-- 未选中文件时的详情占位：与骨架态同构，数据回来只换内容。 -->
       <section v-else class="lib-preview lib-preview-empty">
         <div class="preview-empty-body">
           <AppIcon name="file" :size="28" />
-          <p>{{ t('从左侧目录选择一个文件，这里会显示内容与修订。') }}</p>
+          <!-- 空态只指路没动作——给「新建草稿」直达键，复用工具栏的建库入口。 -->
+          <p>{{ t('选中左侧文件，这里显示正文与修订；也可以直接建一份新草稿。') }}</p>
+          <AppButton variant="primary" class="preview-empty-create" @click="openCreate">
+            <AppIcon name="folder-plus" :size="14" />{{ t('新建草稿') }}
+          </AppButton>
         </div>
       </section>
     </div>
@@ -892,3 +1100,5 @@ if (view.value === 'search' && keyword.value.trim()) runSearch()
 </template>
 
 <style src="./LibraryPanel.css" scoped></style>
+<!-- 行尾 ⋯ 菜单骨架与侧栏项目菜单、运行记录菜单同一套（Teleport 到 body，scoped 仍生效）。 -->
+<style src="@/components/ui/ContextMenu.css" scoped></style>

@@ -2,7 +2,6 @@ import { t } from '@/i18n'
 /**
  * 会话树视图模型：把 Pi RPC 的 `get_tree` 结果（嵌套 SessionTreeNode[]）
  * 摊平成可渲染的缩进列表，并给出节点摘要。
- *
  * 只做纯数据变换——不碰 Pi 子进程、不碰 Tauri 命令，便于单测。
  */
 
@@ -34,7 +33,7 @@ export interface FlatNode {
 }
 
 /**
- * 节点图标名（AUDIT-020）：返回 AppIcon 的 name，不再用 emoji 字符——
+ * 节点图标名：返回 AppIcon 的 name，不再用 emoji 字符——
  * 图标体系统一走 UI Kit 的 AppIcon（随主题变色、线宽一致）。
  */
 const KIND_ICON: Record<string, string> = {

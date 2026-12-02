@@ -1,16 +1,14 @@
 import { t } from '@/i18n'
 /**
  * 连接器域前端封装。
- *
  * 命令签名与 Rust 侧一致（camelCase 入参）：
- *   connectors_list / connectors_config / connectors_create / connectors_update
- *   connectors_remove / connectors_set_enabled
- *   connectors_selection / connectors_set_selection / connectors_apply_scope
- *
+ * connectors_list / connectors_config / connectors_create / connectors_update
+ * connectors_remove / connectors_set_enabled
+ * connectors_selection / connectors_set_selection / connectors_apply_scope
  * 三条不能牺牲的语义：
- *   1. 令牌（authorization_token）是只写字段：任何读接口都不回传，前端拿到空串即「未改动」；
- *   2. serverName 全局唯一，重名会直接被后端拒绝（它决定工具命名空间 mcp__<server>__<tool>）；
- *   3. 会话选择不是「记一下」，要显式 apply_scope 才会真的改写注入内核的白名单。
+ * 1. 令牌（authorization_token）是只写字段：任何读接口都不回传，前端拿到空串即「未改动」；
+ * 2. serverName 全局唯一，重名会直接被后端拒绝（它决定工具命名空间 mcp__<server>__<tool>）；
+ * 3. 会话选择不是「记一下」，要显式 apply_scope 才会真的改写注入内核的白名单。
  */
 import { invoke } from '@tauri-apps/api/core'
 import { listOf } from '@/utils/ipc'

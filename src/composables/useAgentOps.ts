@@ -4,15 +4,13 @@ import { isTauriRuntime } from '@/composables/useRuntime'
 
 /**
  * 智能体运行层的前端封装（团队 / 记忆 / 技能池 / 浏览器会话）。
- *
  * 这四个域的读写在后端走 Tauri 命令；纯浏览器（`pnpm dev` / 构建产物直开）
  * 没有 IPC，直接 `invoke` 会抛出 `Cannot read properties of undefined (reading 'invoke')`
  * 这类底层 TypeError，被视图 catch 后原样显示在界面上——用户看到的就是一串
  * 无意义报错，而不是「为什么不能用」。
- *
  * 这里按语义分流：
- *   · 读：返回空值，让页面走空态，解释交给顶部的 RuntimeNote 横幅；
- *   · 写：抛一条可读的中文错误，因为写操作确实没有发生，不能假装成功。
+ * · 读：返回空值，让页面走空态，解释交给顶部的 RuntimeNote 横幅；
+ * · 写：抛一条可读的中文错误，因为写操作确实没有发生，不能假装成功。
  */
 const needTauri = () =>
   t('需在桌面 App（pnpm tauri dev）中运行：浏览器预览没有 Tauri 通道，该操作不会落盘。')
@@ -71,7 +69,8 @@ export interface TeamRunEvent {
   member?: string
   label?: string
   ok?: boolean
-  lead?: boolean
+  /** 双形状：member_* 行是布尔（该成员是否牵头）；run_start 行是牵头的成员键字符串。 */
+  lead?: boolean | string
   output?: string
   duration_ms?: number
   /** 该成员进程消耗的 token（Pi json 模式 message_end.usage）。 */
@@ -91,8 +90,22 @@ export interface TeamRunEvent {
   decision?: string
   /** 重放来源：本次是重放哪次运行的哪个成员（team_replay 写入）。 */
   replay_of?: string
-  /** 关卡驳回 / 超时：成员本次未执行。 */
+  /** 关卡驳回 / 超时：成员本次未执行。plan 事件里义不同：单成员团队跳过拆解。 */
   skipped?: boolean
+  /** 牵头拆解（type==='plan'）：子任务表，成员键 + 显示名 + 各自子任务。 */
+  items?: Array<{ member?: string; label?: string; sub_task?: string }>
+  /** 拆解失败回退整任务广播：面板要明写，不能让人以为拆过了。 */
+  degraded?: boolean
+  /** 拆解失败真因（plan 事件 degraded 时附带）。 */
+  error?: string
+  /** 该成员独享的子任务（差异化派发时 member_start / member_end 都带）。 */
+  sub_task?: string
+  /** run_start 行：团名。 */
+  team?: string
+  /** run_start 行：声明的成员键全集（保序）。 */
+  members?: string[]
+  /** run_start 行：派发的任务原文（后端截 4000）。 */
+  task?: string
 }
 
 export interface MemoryEntry {
@@ -220,6 +233,17 @@ export const agentTeamCancelRun = (teamId: string, runId?: string) =>
     team_id: teamId,
     run_id: runId ?? null,
   })
+/**
+ * 给进行中的运行插一句方向修正：Rust 追加 `<id>.steer` 行，扩展在
+ * **成员边界**（下一成员开工前 / 牵头汇总前）drain 并拼进提示词。
+ * 跑动中的成员插不进去（one-shot 子进程），语义是「排队等下一个接缝」。
+ */
+export const agentTeamSteer = (teamId: string, text: string, runId?: string) =>
+  write<{ run_id: string; queued: number; at: number }>('agent_team_steer', {
+    team_id: teamId,
+    run_id: runId ?? null,
+    text,
+  })
 /** 待放行关卡：扩展阻塞在 awaitGate 时面板能看到这条。 */
 export const agentTeamGates = (teamId: string) =>
   isTauriRuntime()
@@ -258,7 +282,7 @@ export const agentProfileGet = () =>
 export const agentSkillPublish = (name: string, description: string, body: string) =>
   write<SkillPoolEntry>('agent_skill_publish', { name, description, body })
 
-// 记忆语义向量层（B5，Rust/LanceDB 侧；供外壳消费，agent 内 memory_recall 仍词面）。
+// 记忆语义向量层。
 export const memoryVecStatus = () =>
   read<MemoryVecStatus>('memory_vec_status', {
     table: 'memory_vectors',

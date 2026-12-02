@@ -93,7 +93,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
@@ -111,6 +110,37 @@
 
 .settings-nav-group:first-child {
   margin-top: 0;
+}
+
+/* 危险区隔离：侧栏危险分区红字（激活态红底），分区顶横幅先讲代价。
+   色彩旁必有文字——红字本身仍是原标签，语义不靠颜色扛。 */
+.settings-nav .app-btn.danger {
+  color: var(--danger);
+}
+
+@media (hover: hover) {
+  .settings-nav .app-btn.danger:hover {
+    background: var(--danger-soft);
+  }
+}
+
+.settings-nav .app-btn.danger.active {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.settings-danger-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
 }
 
 .settings-nav-empty {
@@ -198,21 +228,8 @@
   line-height: var(--lh-body);
 }
 
-/* 内核自检卡片：放在模型之上，是「能不能跑起来」最先要看见的一关 */
-.kernel-card {
-  margin: 0 0 var(--sp-5);
-  padding: var(--pad-card);
-  border: var(--stroke);
-  border-radius: var(--r-lg);
-  background: var(--bg-panel);
-}
-
-.kernel-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-}
+/* 融合：内核卡 / 模型卡 / form-grid 双列表单等模型专属样式已随分区迁到
+   ModelSettingsPanel.css；本页只留通用分区仍在用的字段与反馈样式。 */
 
 /* 表单型选择器：宽度跟随所在列，与同列输入框同宽，不再单独卡 420。 */
 .settings-main :deep(.app-select) {
@@ -223,22 +240,6 @@
 .settings-main :deep(.app-select .trigger) {
   width: 100%;
   font-size: var(--fs-md);
-}
-
-.kernel-head strong {
-  font-size: var(--fs-ui);
-}
-
-.kernel-head .muted {
-  font-size: var(--fs-meta);
-  color: var(--text-dim);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-4);
 }
 
 .field {
@@ -254,19 +255,15 @@
   color: var(--text-dim);
 }
 
-.field.full {
-  grid-column: span 2;
-}
-
-/* 通用页的两个单行字段直接挂在 section 下（不在 form-grid 里），
-   补上与网格一致的 16 节奏，避免上一行的控件和下一行复选框贴成 0。 */
+/* 通用页的单行字段直接挂在 section 下，补 16 节奏，
+   避免上一行的控件和下一行复选框贴成 0。 */
 .settings-section > .field + .field {
   margin-top: var(--sp-4);
 }
 
 /* 内联字段统一两列网格：标签列定宽，控件列同一起点。
-   旧版 space-between 让控件左缘随标签字数漂移（界面语言 vs 模型下载源差 19px）——
-   用户「没对齐」的直接真因。复选框行只有控件没标签，显式落进第二列。 */
+   space-between 会让控件左缘随标签字数漂移，看起来就是没对齐。
+   复选框行只有控件没标签，显式落进第二列。 */
 .field.inline {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
@@ -279,7 +276,7 @@
 .field.inline > span:first-child {
   white-space: nowrap;
   font-size: var(--fs-md);
-  /* 88px 定宽标签列：超长标签否则溢出压到控件（实测 811px）。 */
+  /* 88px 定宽标签列：超长标签会溢出压到控件。 */
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -299,45 +296,7 @@
   flex: 1;
 }
 
-/* 与并排输入框同高：34px 会让这一行比上面的输入框矮 2px，右缘也跟着错位。 */
-.eye-btn {
-  width: var(--row-h);
-  height: var(--row-h);
-  padding: 0;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--bg-elev);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .eye-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-    border-color: var(--border-strong);
-}
-}
-
-.form-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-}
-
-/* 内核卡里按钮紧贴输入框下边框（间距 0）：补 8，模型卡不受影响。 */
-.kernel-card .form-actions {
-  margin-top: var(--sp-2);
-}
-
 /* 工具条按钮统一由 AppButton 变体决定，页面不再重定义 .tool-btn。 */
-
 
 .form-message {
   margin: 0;
@@ -350,160 +309,6 @@
 
 .form-message.err {
   color: var(--danger);
-}
-
-/* Models list */
-.models-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
-}
-
-.model-card {
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--bg-panel);
-  overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .model-card:hover {
-    border-color: var(--border-strong);
-}
-}
-
-.model-card.default {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-dim);
-}
-
-/* 表头与折叠区的左右内衬对齐内核卡片（16），卡片内文字列才不会与上方错 2px。 */
-.model-header {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--pad-card);
-  cursor: pointer;
-  user-select: none;
-  /* 可展开的表头：hover 一档、按下再一档，键盘焦点用全局外环。 */
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .model-header:hover {
-    background: var(--bg-hover);
-}
-}
-
-.model-header:active {
-  background: var(--bg-active);
-}
-
-.model-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  color: var(--accent);
-}
-
-.model-name {
-  font-size: var(--fs-ui);
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-provider {
-  font-size: var(--fs-meta);
-  color: var(--text-faint);
-  flex-shrink: 0;
-}
-
-.model-badges {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-shrink: 0;
-}
-
-.badge {
-  padding: 2px 8px;
-  border-radius: var(--r-full);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  border: 1px solid transparent;
-}
-
-.badge.default {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-.badge.disabled {
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
-}
-
-.model-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.icon-btn {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--bg-elev);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-  display: flex;
-  align-items: center;
-  text-align: center;
-  justify-content: center;
-}
-
-@media (hover: hover) {
-
-  .icon-btn:hover:not(:disabled) {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-}
-}
-
-@media (hover: hover) {
-
-  .icon-btn.danger:hover:not(:disabled) {
-    background: var(--danger-soft);
-    border-color: var(--danger);
-    color: var(--danger);
-}
-}
-
-.icon-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.model-body {
-  padding: var(--sp-1) var(--pad-card) var(--sp-4);
-  border-top: 1px solid var(--border);
 }
 
 /* 空态统一由 ui-kit.css 的 .empty-state 提供（唯一实现）。 */
@@ -615,15 +420,110 @@
     flex-direction: column;
   }
 
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .field.full {
-    grid-column: auto;
-  }
-
   .about-cards {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 用量统计：三张汇总卡 + 按模型账目表，全部读内核 journal 的真实累计。 */
+.usage-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.usage-bar :deep(.app-select) {
+  width: 140px;
+}
+
+.usage-span {
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
+}
+
+.usage-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+  max-width: 640px;
+  margin-bottom: var(--sp-4);
+}
+
+.usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--pad-card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+
+.usage-card-label {
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
+}
+
+.usage-card strong {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-semibold);
+  font-family: var(--mono);
+}
+
+.usage-table {
+  max-width: 640px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.usage-th,
+.usage-tr {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-meta);
+}
+
+.usage-th {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-weight: var(--fw-semibold);
+}
+
+.usage-tr + .usage-tr {
+  border-top: 1px solid var(--border-soft);
+}
+
+.usage-tr > span:not(:first-child),
+.usage-th > span:not(:first-child) {
+  text-align: right;
+  font-family: var(--mono);
+}
+
+.usage-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-empty {
+  margin: 0;
+  padding: var(--pad-card);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-lg);
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  max-width: 640px;
+}
+
+@media (max-width: 720px) {
+  .usage-cards {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

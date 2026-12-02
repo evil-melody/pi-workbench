@@ -1,133 +1,116 @@
 /*
- * #68 M6 提问导航刻度条（WorkBuddy 右侧竖条同款语义）：
+ * 提问导航刻度条：
  * 绝对定位在 .center 内（.center 是 position:relative 的定位上下文）——
  * 不用 fixed：抽屉开合时 .center 会变宽，absolute 自动跟位，fixed 要重算坐标。
- * 垂直居中贴着右缘，刻度是横排短棒（阅读方向与消息流一致：一提问一短棒）。
+ * 垂直居中贴着右缘，一提问一颗圆点；hover 单颗弹出深色气泡预览该条提问。
  */
 .prompt-rail {
   position: absolute;
-  right: var(--sp-2);
+  right: var(--sp-3);
   top: 50%;
   transform: translateY(-50%);
   z-index: 5;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: var(--sp-2);
+  align-items: center;
+  gap: 10px;
 }
 
 /*
- * 刻度短棒：14×3 的视觉本体 + 伪元素热区（3px 高不可点准，热区抬到 ~27px，
+ * 刻度圆点：8px 均匀一颗 + 伪元素热区（8px 不可点准，热区抬到 ~28px，
  * 与 .ghost-btn 同一手法——视觉密度归视觉，命中面积归可访问性）。
- * 当前项 22px + accent：更长更深，一眼读出「读到哪一轮」。
+ * 当前项大一档（10px）且提亮：位置感靠「唯一一颗又大又亮」读出，
+ * 不给粗边框——边框在 8px 颗粒上糊成一坨。
  */
 .pr-tick {
   position: relative;
-  width: 14px;
-  height: 3px;
+  width: 8px;
+  height: 8px;
   padding: 0;
   border: 0;
   border-radius: var(--r-full);
   background: var(--border-strong);
   cursor: pointer;
-  transition: width var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
 .pr-tick::before {
   content: '';
   position: absolute;
-  inset: -12px -10px;
+  inset: -10px;
 }
 
 .pr-tick.active {
-  width: 22px;
-  background: var(--accent);
+  background: var(--text-dim);
+  transform: scale(1.25);
 }
 
 @media (hover: hover) {
   .pr-tick:hover {
-    background: var(--text-faint);
+    background: var(--text);
   }
 }
 
 /*
- * 提问列表：贴刻度列左侧浮出，贴底收进 .center 的可读宽度内。
- * 与选区浮层同族形态（elev 底 + hairline 描边 + sh-card 投影），不另造一层。
+ * hover 气泡：该颗提问的正文预览，压在刻度左侧，右缘出尖角指向刻度。
+ * 形态对齐参考图：深底亮字、圆角 8、三行截断、宽 ~260px。
+ * 尖角用 rotate(45deg) 的小方块走 --tip-bg 同色——border trick 在带投影的
+ * 浮层上会露边；方块嵌在气泡 padding 之下缘，z 同层，不额外叠描边。
+ * 显隐走 visibility+opacity（不走 display）：CSS 只有 :hover 一个驱动源，
+ * 过渡才有得动；pointer-events 全程 none，气泡绝不吃掉刻度的点击。
  */
-.pr-list {
+.pr-tip {
   position: absolute;
-  right: calc(100% + var(--sp-3));
+  right: calc(100% + 10px);
   top: 50%;
-  transform: translateY(-50%);
-  width: min(280px, calc(100vw - 120px));
-  max-height: 340px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--sp-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--bg-elev);
-  box-shadow: var(--sh-card);
-}
-
-.pr-list-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin: 0;
-  padding: var(--sp-1) var(--sp-3) var(--sp-2);
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-}
-
-.pr-list-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.pr-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  width: 100%;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 260px;
+  max-height: 96px;
   padding: var(--sp-2) var(--sp-3);
-  border: 0;
+  overflow: hidden;
   border-radius: var(--r);
-  background: transparent;
-  color: var(--text-dim);
-  font-family: inherit;
+  background: var(--tip-bg);
+  color: var(--tip-fg);
+  box-shadow: var(--sh-card);
   font-size: var(--fs-sm);
   line-height: var(--lh-tight);
   text-align: left;
-  cursor: pointer;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  display: -webkit-box;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-50%) translateX(4px);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease),
+    visibility var(--dur-fast) var(--ease);
+  pointer-events: none;
+}
+
+/* 右向尖角：贴气泡右缘的小方块，旋转 45° 露出三角。 */
+.pr-tip::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  background: var(--tip-bg);
+  transform: translateY(-50%) rotate(45deg);
 }
 
 @media (hover: hover) {
-  .pr-item:hover {
-    background: var(--bg-hover);
-    color: var(--text);
+  .pr-tick:hover .pr-tip {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(-50%) translateX(0);
   }
 }
 
-/* 当前项：底色给一档 accent tint，与刻度高亮同语义 */
-.pr-item.active {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--text);
-}
-
-/* 过长提问截断成一行：列表是导航不是阅读器，全文在消息流里 */
-.pr-item-text {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pr-item-clock {
-  flex-shrink: 0;
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
+/* 触屏无 hover：气泡不弹（点击即跳转，预览没有存在意义）。 */
+@media (hover: none) {
+  .pr-tip {
+    display: none;
+  }
 }

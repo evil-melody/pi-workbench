@@ -6,8 +6,7 @@ import { attachmentIcon, attachmentMeta } from '@/utils/attachmentMeta'
 
 /**
  * 待发送附件托盘：缩略图/图标 + 文件名 + 元信息 + 移除键。
- *
- * 落地页（ChatHero）与会话态（ChatView）共用同一份形态——拖拽上传 (#66 M10)
+ * 落地页（ChatHero）与会话态（ChatView）共用同一份形态——拖拽上传
  * 在两个界面都要「看得见、删得掉」，样式与结构只此一份（零重复原则）。
  * 已发送气泡里的附件是历史记录（MessageAttachments），语义不同，不共用。
  */

@@ -53,6 +53,56 @@
   flex-wrap: wrap;
 }
 
+/* ── chrome 两带制──────────────────────
+   任何页面内容前最多两条横带：A 带装上下文（工作区/范围 + 内核状态
+   点词），B 带装视图页签（指标摘要右靠）。通知条不再常驻——异常时
+   浮出占一条，平时状态收进 A 带圆点。骨架类只定形状与节奏，各页
+   套用归 B1–。 */
+.band {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--sp-8);
+  font-size: var(--fs-body);
+}
+
+.band-a {
+  /* A 带：左上下文、右状态；状态点词用基座 .st。 */
+  justify-content: space-between;
+}
+
+.band-a .band-ctx {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--text-dim);
+}
+
+.band-b {
+  /* B 带：左视图页签、右指标摘要；两端各自成组不挤中间。 */
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.band-b .band-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.band-metrics {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── 区块头：全站统一的上下节奏 ─────────────────────────────── */
 .section-head {
   display: flex;
@@ -320,4 +370,176 @@
   .skeleton::after {
     animation: none;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * 状态胶囊：全站语义状态的
+ * 唯一落点。规则：色彩不做唯一区分——状态旁永远跟状态词。改版后常态（ok/warn/
+ * run/wait/dim）= 色点 + 词、无药丸底；填充胶囊只剩两种：无修饰 .st（中性标签）
+ * 与 .st bad。组件只挂 .st-* 修饰类，
+ * 禁再裸写 --ok/--danger/--warn/--live。尺寸两档：默认随行（12px），.st-lg 页头（13px）。
+ * ------------------------------------------------------------------------- */
+.st {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  /* 字号走项目档位令牌（随 --fs-scale 等比缩放），不写死像素。 */
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+
+.st-lg {
+  font-size: var(--fs-body);
+  padding: 2px 9px;
+}
+
+/* 别名并列：组件既有两套修饰命名（`t-*` 与裸 `ok/bad/run/warn/dim`）
+   共用同一份形状，模板只多挂一个 .st，不必再各写裸色。
+   常态状态 = 色点 + 词，无药丸底——胶囊只在
+   两处在场：无修饰 .st（中性标签，如「tool」「端口 8080」）与 .st bad（失败/
+   中断，唯一保留填充胶囊， 的例外）。
+   （语义色分家）：运行/等待的活体色改吃 --live，mint 让位给主行动键。
+   自带前置图标（spinner/check/alert 的 svg）的行豁免圆点——:has(svg) 不挂
+   before，否则点与图标双件打架。 */
+.st.ok,
+.st.t-ok {
+  background: none;
+  padding: 0;
+  color: var(--ok);
+}
+
+.st.bad,
+.st.t-bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.st.warn,
+.st.t-warn {
+  background: none;
+  padding: 0;
+  color: var(--warn-ink);
+}
+
+.st.run,
+.st.t-run {
+  background: none;
+  padding: 0;
+  color: var(--live);
+}
+
+/* 等待档（新）：空心静止点 = 「在等后台」；实心脉冲点 = 「正在动」。 */
+.st.wait,
+.st.t-wait {
+  background: none;
+  padding: 0;
+  color: var(--live);
+}
+
+.st.dim,
+.st.t-dim {
+  background: transparent;
+  padding: 0;
+  color: var(--text-faint);
+}
+
+/* 点原子：有 tone 无图标的行补色点（currentColor 跟字色）；bad 是胶囊不出点。 */
+.st.ok:not(:has(svg))::before,
+.st.warn:not(:has(svg))::before,
+.st.run:not(:has(svg))::before,
+.st.wait:not(:has(svg))::before,
+.st.dim:not(:has(svg))::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.st.run:not(:has(svg))::before {
+  animation: st-pulse var(--loop-pulse) ease-in-out infinite;
+}
+
+.st.wait:not(:has(svg))::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+@keyframes st-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 列宽工具类：三档令牌在 base.css，这里给整块套用的
+ * 快捷类。页面壳与档内内容块都按语义选档，统一居中：
+ * .col-read 880 阅读列 —— 列表/文本/表单，右缘元信息贴列边不贴视口边
+ * .col-grid 1120 栅格列 —— 卡片池/网格，3 列 min 320
+ * .col-form 720 表单列 —— 双列字段栅格
+ * ------------------------------------------------------------------------- */
+.col-read {
+  max-width: var(--col-read);
+}
+
+.col-grid {
+  max-width: var(--col-grid);
+}
+
+.col-form {
+  max-width: var(--col-form);
+}
+
+/* ---------------------------------------------------------------------------
+ * 空态骨架：卡片池空位放 ghost 卡（虚线 + 加号 + 动作），
+ * 单卡不再漂在空页里；列表空态给示例条教形态。
+ * .ghost-slot —— 可点的虚线占位卡（能力中心/模型页/资料库共用）
+ * .ghost-row —— 列表里的虚线示例行（只读教形态，不可点）
+ * ------------------------------------------------------------------------- */
+.ghost-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 120px;
+  padding: var(--sp-4);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .ghost-slot:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+}
+
+.ghost-row {
+  /* 空态 grid 的 gap 管间距：<p> 默认 margin 会双重撑高，骨架层归零。 */
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
 }

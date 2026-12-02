@@ -1,11 +1,9 @@
 import { t } from '@/i18n'
 /**
  * 专家域前端封装 —— 草稿 / 校验 / 发布确认链路。
- *
  * 命令签名与 Rust 侧一致（camelCase 入参）：
- *   experts_list / expert_draft_load / expert_draft_save / expert_validate
- *   expert_request_confirmation / expert_confirm / expert_publish
- *
+ * experts_list / expert_draft_load / expert_draft_save / expert_validate
+ * expert_request_confirmation / expert_confirm / expert_publish
  * 发布必须走「申请挑战 → 用户点确认 → 换取 proof → 发布」四步，
  * 中间任何一步内容变了，后面的 proof 立即作废，绝不因为模型自称已确认就放行。
  */
@@ -234,7 +232,6 @@ export async function expertImportApply(items: ImportApplyItem[]): Promise<Impor
 
 /**
  * 专家头像：模块级缓存，市场卡片与选择器共用同一份（同一 id 只发一次 IPC）。
- *
  * 走 IPC 读字节而不是 convertFileSrc：asset protocol 的 scope 只放开了
  * `$APPCONFIG/attachments/**`，头像目录不在范围内。
  * 失败与「无图」同样返回 null —— 头像缺失只该退回首字，不该冒错误。

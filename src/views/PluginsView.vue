@@ -2,29 +2,38 @@
 import { t } from '@/i18n'
 /**
  * 插件市场 —— 发现社区插件与本地安装入口。
- *
- * 能力边界（#96 融入 Pi 原生包通道，复用不重建）：
- *  - 本地扩展行来自 `extensions_list`（pi-manifest 声明 + extensions/ 目录实体），
- *    加载/工具/卸载三层开关沿用 #78。
- *  - Pi 托管包（npm / git / 本地目录）来自 `pi_pkg_list`（解析 `pi list` 输出）；
- *    安装/卸载/更新一律透传 `pi install|remove|update`，源语法与落盘语义全交给 pi，
- *    本视图与后端都不复刻。
- *  - 可更新检测 `pi_pkg_check_updates` 走平台标准工具（npm view / git ls-remote），
- *    顶栏据此显示「N 个插件可更新」。
- *  - 生态推荐四卡是真实 npm 包，一键 `npm:<pkg>` 透传安装。
+ * 能力边界：
+ * - 本地扩展行来自 `extensions_list`（pi-manifest 声明 + extensions/ 目录实体），
+ * 加载/工具/卸载三层开关沿用 。
+ * - Pi 托管包（npm / git / 本地目录）来自 `pi_pkg_list`（解析 `pi list` 输出）；
+ * 安装/卸载/更新一律透传 `pi install|remove|update`，源语法与落盘语义全交给 pi，
+ * 本视图与后端都不复刻。
+ * - 可更新检测 `pi_pkg_check_updates` 走平台标准工具（npm view / git ls-remote），
+ * 顶栏据此显示「N 个插件可更新」。
+ * - 生态推荐四卡是真实 npm 包，一键 `npm:<pkg>` 透传安装。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { onTablistKeydown } from '@/composables/useTablist'
+import { useCtxMenu } from '@/composables/useCtxMenu'
+import { onMenuKeydown, focusFirstMenuItem } from '@/composables/useMenuKeys'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import { toolsActivate } from '@/composables/useTools'
+import { describeIpcError } from '@/composables/useRuntime'
 import { currentTheme, toggleTheme, type Theme } from '@/theme'
 import { APP_VERSION, PI_VERSION } from '@/version'
 import { listOf } from '@/utils/ipc'
+
+/**
+ * 嵌入态：能力中心「插件」页签挂本视图——外层已有页标题、工具带与滚动容器，
+ * 这里收掉页壳留白、封顶宽度并藏起重复的页标题（内嵌 TeamsView 同一口径）。
+ * 独立路由 /plugins 保留作深链兜底。
+ */
+defineProps<{ embedded?: boolean }>()
 
 type Tab = 'discover' | 'themes' | 'favorites' | 'installed' | 'advanced'
 
@@ -115,7 +124,7 @@ const allRows = computed<Row[]>(() =>
   installed.value.map((i) => ({
     id: i.id,
     name: i.name,
-    // AUDIT-013：后端清单没有作者/版本字段，不再拿 App 版本冒充扩展版本、
+    // 后端清单没有作者/版本字段，不再拿 App 版本冒充扩展版本、
     // 不再统一写成 'local'——没有就是没有，显示「未知」。
     author: t('未知'),
     version: t('未知'),
@@ -156,8 +165,8 @@ async function setExtensionEnabled(tools: string[], enabled: boolean, label: str
   try {
     await toolsActivate(tools, enabled)
     marketNote.value = t('「{0}」已{1}', [label, enabled ? t('启用') : t('禁用')])
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('切换工具开关'))
     marketNote.value = ''
   }
   await load()
@@ -168,8 +177,8 @@ async function enableAll() {
   try {
     await toolsActivate(allToolNames.value, true)
     marketNote.value = t('已启用 {0} 个工具', [allToolNames.value.length])
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('全部启用'))
   }
   await load()
 }
@@ -185,8 +194,8 @@ async function setExtensionLoaded(ext: Row, loaded: boolean) {
       loaded ? t('加载') : t('停用'),
     ])
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('切换扩展加载'))
   }
 }
 
@@ -204,8 +213,8 @@ async function setAllLoaded(loaded: boolean) {
       ? t('已恢复 {0} 个扩展，重启内核后生效', [targets.length])
       : t('已停用 {0} 个扩展，重启内核后生效', [targets.length])
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('批量切换扩展'))
   }
 }
 
@@ -214,8 +223,8 @@ async function removeExtension(ext: Row) {
     installed.value = await listOf(invoke<ExtensionInfo[]>('extensions_remove', { id: ext.id }))
     marketNote.value = t('「{0}」已卸载，重启内核后不再加载', [ext.name])
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('卸载扩展'))
   }
 }
 
@@ -261,7 +270,7 @@ async function load() {
   try {
     installed.value = await listOf(invoke<ExtensionInfo[]>('extensions_list'))
   } catch (e) {
-    error.value = e instanceof Error ? e.message : t('插件清单不可用')
+    error.value = describeIpcError(e, t('读取插件清单'))
     installed.value = []
   } finally {
     busy.value = false
@@ -321,15 +330,15 @@ async function installExtension() {
     installNote.value = t('「{0}」已写入 {1}，重启内核后加载', [res.name, res.path])
     installUrl.value = ''
     await load()
-  } catch (e: any) {
-    installError.value = String(e?.message ?? e)
+  } catch (e) {
+    installError.value = describeIpcError(e, t('安装扩展'))
   }
   installing.value = false
 }
 
-// ── #96 DSH 形态「添加插件」弹窗：任意源透传 pi install，语义由 pi 解析 ──────────
+// ── DSH 形态「添加插件」弹窗：任意源透传 pi install，语义由 pi 解析 ──────────
 const showAddModal = ref(false)
-/** 安装源前缀模式：auto 原样透传，npm/git 由弹窗补前缀（避免用户记语法）。 */
+/** 安装源前缀模式：auto 原样透传，npm/git 由弹窗补前缀。 */
 type AddMode = 'auto' | 'npm' | 'git'
 const addMode = ref<AddMode>('auto')
 const addSource = ref('')
@@ -366,8 +375,8 @@ async function addPlugin() {
     showAddModal.value = false
     await refreshAll()
     await restartKernel()
-  } catch (e: any) {
-    addError.value = String(e?.message ?? e)
+  } catch (e) {
+    addError.value = describeIpcError(e, t('安装插件'))
   }
   adding.value = false
 }
@@ -379,8 +388,8 @@ async function updatePkg(source: string) {
     marketNote.value = t('「{0}」已更新，重启内核后生效', [source])
     await refreshAll()
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('更新插件'))
   }
 }
 
@@ -391,8 +400,8 @@ async function updateAllPkgs() {
     marketNote.value = t('已更新 {0} 个插件，重启内核后生效', [updatableCount.value])
     await refreshAll()
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('全部更新'))
   }
 }
 
@@ -402,25 +411,100 @@ async function removePkg(source: string) {
     marketNote.value = t('「{0}」已移除，重启内核后不再加载', [source])
     await refreshAll()
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('移除插件'))
   }
 }
 
-// ── #101 生态推荐四卡：真实 npm 包，一键 `npm:<pkg>` 透传安装 ──────────────────
+// ── 生态推荐四卡：真实 npm 包，一键 `npm:<pkg>` 透传安装 ──────────────────
+// 卡片形态对齐 VS Code Marketplace：图标块 + 名称/源版本 + 两行说明 + 能力点 +
+// 底栏（源标识 ↔ 安装键）。能力点从包的实际功能拆出，不造数据。
 interface EcoCard {
   pkg: string
   name: string
+  icon: string
   desc: string
+  feats: string[]
   version: string
 }
 const ECO_CARDS = computed<EcoCard[]>(() => [
-  { pkg: 'pi-web-access', name: 'pi-web-access', desc: t('联网搜索、URL 抓取、GitHub 克隆、PDF 提取、YouTube 字幕'), version: '0.48.0' },
-  { pkg: 'pi-subagents', name: 'pi-subagents', desc: t('单代理委派与脚本化多代理工作流'), version: '0.90.0' },
-  { pkg: 'pi-mcp-adapter', name: 'pi-mcp-adapter', desc: t('读取 .mcp.json 接入 MCP 服务器'), version: '7.0.1' },
-  { pkg: 'pi-plan-mode', name: 'pi-plan-mode', desc: t('只读探索 + 计划文件编辑'), version: '0.4.8' },
+  {
+    pkg: 'pi-web-access',
+    name: 'pi-web-access',
+    icon: 'search',
+    desc: t('让内核触达公网：搜索、抓取与媒体字幕提取。'),
+    feats: [t('联网搜索'), t('URL 抓取'), t('GitHub 克隆'), t('PDF 提取'), t('YouTube 字幕')],
+    version: '0.48.0',
+  },
+  {
+    pkg: 'pi-subagents',
+    name: 'pi-subagents',
+    icon: 'users',
+    desc: t('把子任务委派给独立代理，支持脚本化编排。'),
+    feats: [t('单代理委派'), t('多代理工作流')],
+    version: '0.90.0',
+  },
+  {
+    pkg: 'pi-mcp-adapter',
+    name: 'pi-mcp-adapter',
+    icon: 'plug',
+    desc: t('接入 MCP 生态的工具服务器。'),
+    feats: ['.mcp.json', 'MCP'],
+    version: '7.0.1',
+  },
+  {
+    pkg: 'pi-plan-mode',
+    name: 'pi-plan-mode',
+    icon: 'list',
+    desc: t('先规划后动手的只读工作模式。'),
+    feats: [t('只读探索'), t('计划文件编辑')],
+    version: '0.4.8',
+  },
 ])
 const ecoBusy = ref('')
+
+/**
+ * 行卡「⋯」菜单：次级动作（工具层开关、卸载/移除）收进菜单，行面只留一枚主动作。
+ * 开合/定位/关闭走公共 useCtxMenu，菜单本体样式复用 ContextMenu.css。
+ */
+type RowMenu = { kind: 'ext'; row: Row } | { kind: 'pkg'; source: string }
+const rowMenu = ref<RowMenu | null>(null)
+const rowMenuEl = ref<HTMLElement | null>(null)
+const { open: rowMenuOpen, style: rowMenuStyle, openAt, close: closeRowMenu } = useCtxMenu(184)
+
+function openRowMenu(menu: RowMenu, e: Event) {
+  const btn = e.currentTarget as HTMLElement
+  const anchor = (btn.closest('.market-row') as HTMLElement | null) ?? btn
+  rowMenu.value = menu
+  openAt(anchor)
+  void nextTick(() => focusFirstMenuItem(rowMenuEl.value))
+}
+
+function dismissRowMenu() {
+  rowMenu.value = null
+  closeRowMenu()
+}
+
+async function rowToolToggle() {
+  if (rowMenu.value?.kind !== 'ext') return
+  const r = rowMenu.value.row
+  dismissRowMenu()
+  await setExtensionEnabled(r.tools, !r.enabled, r.name)
+}
+
+async function rowRemove() {
+  if (rowMenu.value?.kind !== 'ext') return
+  const r = rowMenu.value.row
+  dismissRowMenu()
+  await removeExtension(r)
+}
+
+async function rowPkgRemove() {
+  if (rowMenu.value?.kind !== 'pkg') return
+  const src = rowMenu.value.source
+  dismissRowMenu()
+  await removePkg(src)
+}
 
 /** 生态卡是否已装（源可能是 `npm:pkg` 或裸 `pkg`，两种都认）。 */
 function ecoInstalled(pkg: string) {
@@ -435,8 +519,8 @@ async function installEco(card: EcoCard) {
     marketNote.value = t('「{0}」已安装，重启内核后加载', [card.name])
     await refreshAll()
     await restartKernel()
-  } catch (e: any) {
-    error.value = String(e?.message ?? e)
+  } catch (e) {
+    error.value = describeIpcError(e, t('安装插件'))
   }
   ecoBusy.value = ''
 }
@@ -449,22 +533,24 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="wd-community">
-    <div class="community-hero">
+  <section class="wd-community" :class="{ embedded }">
+    <!-- 页头：标题 + 独立副标题 + 右侧安装入口（全局 page-head 基座，禁各写一份）。 -->
+    <header class="page-head">
       <div>
-        <h1>{{ t('发现社区插件') }}</h1>
-        <p>
-          {{ t('已装 {0} 个扩展 · {1} 个 Pi 托管包', [installedCount, pkgs.length]) }}
-          <AppButton variant="text" class="hero-link" @click="showAddModal = true">{{ t('添加插件') }}<AppIcon name="arrow-right" :size="12" />
-          </AppButton>
-          <AppButton variant="text" class="hero-link" @click="showInstallModal = true">{{ t('从链接安装扩展') }}<AppIcon name="arrow-right" :size="12" />
-          </AppButton>
-        </p>
+        <h1 class="page-title">{{ t('发现社区插件') }}</h1>
+        <p class="page-sub">{{ t('已装 {0} 个扩展 · {1} 个 Pi 托管包', [installedCount, pkgs.length]) }}</p>
       </div>
-    </div>
+      <div class="page-actions">
+        <AppButton variant="text" class="hero-link" @click="showAddModal = true">{{ t('添加插件') }}<AppIcon name="arrow-up-right" :size="12" />
+        </AppButton>
+        <AppButton variant="text" class="hero-link" @click="showInstallModal = true">{{ t('从链接安装扩展') }}<AppIcon name="arrow-up-right" :size="12" />
+        </AppButton>
+      </div>
+    </header>
 
-    <div class="market-toolbar">
-      <nav class="market-tabs" role="tablist" :aria-label="t('插件视图')" @keydown="onTablistKeydown">
+    <!-- 一带制：视图页签 + 搜索 + 类型筛选 + 刷新同排；批量运维键收进「高级」页签。 -->
+    <div class="market-tabbar">
+      <nav class="market-tabs" data-osb-off role="tablist" :aria-label="t('插件视图')" @keydown="onTablistKeydown">
         <AppButton
           v-for="t in TABS"
           :key="t.key"
@@ -477,79 +563,41 @@ onMounted(async () => {
           @click="tab = t.key"
         >
           {{ t.label }}
-          <span v-if="t.key === 'installed'" class="tab-badge">{{ installedCount }}</span>
+          <span v-if="t.key === 'installed'" class="tab-cnt">{{ installedCount }}</span>
         </AppButton>
       </nav>
 
-      <div class="market-tools">
-        <div class="market-tags">
-          <AppButton
-            v-for="t in TAGS"
-            :key="t.key"
-            variant="chip"
-            class="market-tag"
-            :class="{ active: tag === t.key }"
-            :aria-pressed="tag === t.key"
-            @click="tag = t.key"
-          >
-            {{ t.label }}{{ t.key === 'all' ? ` (${tagCount(t.key)})` : '' }}
-          </AppButton>
-        </div>
+      <span class="tab-sp" aria-hidden="true" />
 
-        <div class="market-search">
-          <AppIcon name="search" :size="14" />
-          <AppInput v-model="keyword" :placeholder="t('搜索插件')" />
-        </div>
-
-        <AppButton
-          variant="text"
-          class="text-btn"
-          :disabled="!disabledCount"
-          :title="disabledCount ? t('把所有扩展的工具重新写进 defaultTools') : t('已全部启用')"
-          @click="enableAll"
-        >{{ t('全部启用 ({0})', [disabledCount]) }}</AppButton>
-
-        <AppButton
-          variant="text"
-          class="text-btn"
-          :disabled="!installed.length"
-          :title="t('排查扩展冲突：全部停用或恢复加载，重启内核后生效')"
-          @click="setAllLoaded(loadedCount === 0)"
-        >{{ loadedCount > 0 ? t('全部停用 ({0})', [loadedCount]) : t('全部恢复') }}</AppButton>
-
-        <AppButton variant="secondary"  :title="t('复制内核与扩展诊断信息')" @click="copyDiagnostics">
-          <AppIcon name="copy" :size="13" />
-          <span>{{ t('诊断信息') }}</span>
-        </AppButton>
-
-        <!-- #96 DSH 顶栏：N 可更新 / 刷新 / + 添加插件 -->
-        <div class="market-admin">
-          <AppButton
-            v-if="updatableCount"
-            variant="secondary"
-            class="update-chip"
-            :title="t('全部更新')"
-            @click="updateAllPkgs"
-          >
-            <AppIcon name="download" :size="13" />
-            <span>{{ t('{0} 个插件可更新', [updatableCount]) }}</span>
-          </AppButton>
-          <AppButton
-            variant="icon"
-            class="admin-refresh"
-            :disabled="checking"
-            :title="t('刷新插件清单与更新检测')"
-            :aria-label="t('刷新')"
-            @click="refreshAll"
-          >
-            <AppIcon name="refresh" :size="14" :class="{ spinning: checking }" />
-          </AppButton>
-          <AppButton variant="primary" class="admin-add" @click="showAddModal = true">
-            <AppIcon name="plus" :size="13" />
-            <span>{{ t('添加插件') }}</span>
-          </AppButton>
-        </div>
+      <div class="market-search">
+        <AppIcon name="search" :size="14" />
+        <AppInput v-model="keyword" :placeholder="t('搜索插件')" />
       </div>
+
+      <div class="market-tags">
+        <AppButton
+          v-for="t in TAGS"
+          :key="t.key"
+          variant="chip"
+          class="market-tag"
+          :class="{ active: tag === t.key }"
+          :aria-pressed="tag === t.key"
+          @click="tag = t.key"
+        >
+          {{ t.label }}{{ t.key === 'all' ? ` (${tagCount(t.key)})` : '' }}
+        </AppButton>
+      </div>
+
+      <AppButton
+        variant="icon"
+        class="tab-refresh"
+        :disabled="checking"
+        :title="t('刷新插件清单与更新检测')"
+        :aria-label="t('刷新')"
+        @click="refreshAll"
+      >
+        <AppIcon name="refresh" :size="14" :class="{ spinning: checking }" />
+      </AppButton>
     </div>
 
       <p v-if="marketNote" class="market-note" role="status">{{ marketNote }}</p>
@@ -584,47 +632,68 @@ onMounted(async () => {
         <p class="empty-hint">{{ t('收藏需要账号体系，当前版本尚未接入登录。') }}</p>
       </div>
 
-      <div v-else-if="tab === 'advanced'" class="empty-state">
-        <p class="empty-title">{{ t('高级设置') }}</p>
-        <p class="empty-hint">{{ t('pi {0} · 扩展 {1} 个 · 扩展目录 {2}', [PI_VERSION, installed.length, installed[0]?.path.split('/').slice(0, -1).join('/') || t('未知')]) }}
-        </p>
+      <div v-else-if="tab === 'advanced'" class="adv-ops">
+        <div class="adv-row">
+          <div class="adv-main">
+            <p class="adv-title">{{ t('批量工具开关') }}</p>
+            <p class="adv-hint">{{ t('把所有扩展的工具写进内核 defaultTools。') }}</p>
+          </div>
+          <AppButton variant="secondary" :disabled="!disabledCount" @click="enableAll">{{ t('全部启用 ({0})', [disabledCount]) }}</AppButton>
+        </div>
+        <div class="adv-row">
+          <div class="adv-main">
+            <p class="adv-title">{{ t('批量加载开关') }}</p>
+            <p class="adv-hint">{{ t('排查扩展冲突：全部停用或恢复加载，重启内核后生效。') }}</p>
+          </div>
+          <AppButton variant="secondary" :disabled="!installed.length" @click="setAllLoaded(loadedCount === 0)">
+            {{ loadedCount > 0 ? t('全部停用 ({0})', [loadedCount]) : t('全部恢复') }}
+          </AppButton>
+        </div>
+        <div class="adv-row">
+          <div class="adv-main">
+            <p class="adv-title">{{ t('Pi 托管包更新') }}</p>
+            <p class="adv-hint">{{ updatableCount ? t('{0} 个插件可更新', [updatableCount]) : t('全部已是最新版本。') }}</p>
+          </div>
+          <AppButton variant="secondary" :disabled="!updatableCount" @click="updateAllPkgs">
+            <AppIcon name="download" :size="13" />
+            <span>{{ t('全部更新') }}</span>
+          </AppButton>
+        </div>
+        <div class="adv-row">
+          <div class="adv-main">
+            <p class="adv-title">{{ t('诊断信息') }}</p>
+            <p class="adv-hint">{{ t('内核版本 + 每个扩展的启用态与路径，复制到剪贴板直接贴给排查。') }}</p>
+          </div>
+          <AppButton variant="secondary" @click="copyDiagnostics">
+            <AppIcon name="copy" :size="13" />
+            <span>{{ t('复制') }}</span>
+          </AppButton>
+        </div>
+        <p class="adv-env row-meta mono">{{ t('pi {0} · 扩展 {1} 个 · 扩展目录 {2}', [PI_VERSION, installed.length, installed[0]?.path.split('/').slice(0, -1).join('/') || t('未知')]) }}</p>
       </div>
 
-      <!-- 发现 / 已安装：生态卡（仅发现）+ 本地扩展行 + Pi 托管包行 -->
+      <!-- 发现 / 已安装：空态在前教形态（G6：禁沉底），行卡在后，生态卡垫底。 -->
       <div v-else class="market-body">
-        <section v-if="tab === 'discover'" class="eco-section">
-          <h2 class="eco-title">{{ t('Pi 生态推荐') }}</h2>
-          <p class="eco-hint">{{ t('官方内核的一手扩展，一键透传安装，源与落盘由 Pi 管理。') }}</p>
-          <div class="eco-grid">
-            <article v-for="card in ECO_CARDS" :key="card.pkg" class="eco-card">
-              <div class="eco-head">
-                <strong>{{ card.name }}</strong>
-                <span class="eco-ver">v{{ card.version }}</span>
-              </div>
-              <p class="eco-desc">{{ card.desc }}</p>
-              <AppButton
-                variant="primary"
-                class="eco-install"
-                :disabled="ecoInstalled(card.pkg) || ecoBusy === card.pkg"
-                @click="installEco(card)"
-              >
-                {{ ecoInstalled(card.pkg) ? t('已安装') : ecoBusy === card.pkg ? t('安装中…') : t('安装') }}
-              </AppButton>
-            </article>
-          </div>
-        </section>
+        <div v-if="!rows.length && !managedRows.length" class="empty-state">
+          <p class="empty-title">{{ keyword ? t('没有匹配的插件') : t('暂无插件') }}</p>
+          <p class="empty-hint">{{ keyword ? t('保留搜索词，可清除后重试。') : t('安装 Pi 托管包或扩展后，在这里统一管理。') }}</p>
+          <template v-if="!keyword">
+            <p class="ghost-row">{{ t('例如：npm:pi-web-access · 已启用') }}</p>
+            <p class="ghost-row">{{ t('例如：codebase-search.ts · 已停用') }}</p>
+            <div class="empty-actions">
+              <AppButton variant="secondary" @click="showAddModal = true">{{ t('添加插件') }}</AppButton>
+            </div>
+          </template>
+        </div>
 
         <div v-if="rows.length" class="market-list">
-          <article v-for="p in rows" :key="p.id" class="market-row" :class="{ unloaded: !p.loaded }">
+          <article v-for="p in rows" :key="p.id" class="market-row">
             <div class="row-body">
               <div class="row-title">
                 <strong :title="p.name">{{ p.name }}</strong>
-                <span class="row-meta">
-                  <i v-if="p.author && p.author !== t('未知')">@{{ p.author }}</i>
-                  <i v-if="p.version && p.version !== t('未知')">{{ p.version }}</i>
-                </span>
-                <span v-for="(tag, idx) in p.tags" :key="idx" class="row-tag">{{ tag }}</span>
-                <span v-if="!p.loaded" class="row-tag off">{{ t('已停用') }}</span>
+                <span v-for="(tag, idx) in p.tags" :key="idx" class="mini-tag">{{ tag }}</span>
+                <span class="sp" aria-hidden="true" />
+                <span class="st" :class="p.loaded ? 'ok' : 'dim'">{{ p.loaded ? t('已启用') : t('已停用') }}</span>
               </div>
               <p class="row-desc" :title="p.description">{{ p.description }}</p>
               <p v-if="p.hasTools" class="row-tools" :title="t('工具：{0}', [p.tools.join('、')])">{{ t('工具：{0}', [p.tools.join('、')]) }}</p>
@@ -636,33 +705,16 @@ onMounted(async () => {
                 :class="{ off: !p.loaded }"
                 :title="p.loaded ? t('停用扩展（重启内核后不再加载）') : t('加载扩展（重启内核后生效）')"
                 @click="setExtensionLoaded(p, !p.loaded)"
-              >{{ p.loaded ? t('已加载') : t('加载') }}</AppButton>
+              >{{ p.loaded ? t('停用') : t('加载') }}</AppButton>
               <AppButton
-                variant="secondary"
-                class="row-remove"
-                :disabled="!p.removable"
-                :title="p.removable ? t('删除该扩展文件') : t('内置扩展不能删除，只能停用')"
-                @click="removeExtension(p)"
+                variant="icon"
+                class="row-more"
+                :title="t('更多操作')"
+                :aria-label="t('更多操作')"
+                aria-haspopup="menu"
+                @click.stop="openRowMenu({ kind: 'ext', row: p }, $event)"
               >
-                <AppIcon name="close" :size="12" />
-              </AppButton>
-              <AppButton
-                variant="secondary"
-                class="row-install"
-                :class="{ installed: p.enabled }"
-                :disabled="!p.hasTools || !p.loaded"
-                :title="
-                  !p.loaded
-                    ? t('扩展已停用')
-                    : p.hasTools
-                      ? p.enabled
-                        ? t('从内核默认工具里移除')
-                        : t('把工具写进内核默认工具')
-                      : t('该扩展不提供工具')
-                "
-                @click="setExtensionEnabled(p.tools, !p.enabled, p.name)"
-              >
-                {{ !p.hasTools ? t('无工具') : p.enabled ? t('已启用') : t('启用') }}
+                <AppIcon name="more-horizontal" :size="14" />
               </AppButton>
             </div>
           </article>
@@ -674,8 +726,8 @@ onMounted(async () => {
             <div class="row-body">
               <div class="row-title">
                 <strong class="row-source" :title="p.source">{{ p.source }}</strong>
-                <span class="row-tag">{{ p.scope }}</span>
-                <span v-if="p.update" class="row-tag off">{{ t('可更新') }}</span>
+                <span class="st">{{ p.scope }}</span>
+                <span v-if="p.update" class="st warn">{{ t('可更新') }}</span>
               </div>
               <p class="row-desc" :title="p.installed_path">{{ p.installed_path }}</p>
               <p v-if="p.update" class="row-tools">{{ t('当前 {0} → 最新 {1}', [p.update.current, p.update.latest]) }}</p>
@@ -689,24 +741,90 @@ onMounted(async () => {
                 @click="updatePkg(p.source)"
               >{{ t('更新') }}</AppButton>
               <AppButton
-                variant="secondary"
-                class="row-remove"
-                :title="t('移除该托管包')"
-                @click="removePkg(p.source)"
+                variant="icon"
+                class="row-more"
+                :title="t('更多操作')"
+                :aria-label="t('更多操作')"
+                aria-haspopup="menu"
+                @click.stop="openRowMenu({ kind: 'pkg', source: p.source }, $event)"
               >
-                <AppIcon name="close" :size="12" />
+                <AppIcon name="more-horizontal" :size="14" />
               </AppButton>
             </div>
           </article>
         </div>
 
-        <div v-if="!rows.length && !managedRows.length" class="empty-state">
-          <p class="empty-title">{{ keyword ? t('没有匹配的插件') : t('暂无插件') }}</p>
-          <p class="empty-hint">{{ keyword ? t('保留搜索词，可清除后重试。') : t('点顶栏「添加插件」安装 Pi 托管包。') }}</p>
-        </div>
+        <!-- 生态推荐四卡垫在列表尾：先看自己的扩展与包，再逛推荐。 -->
+        <section v-if="tab === 'discover'" class="eco-section">
+          <h2 class="eco-title">{{ t('Pi 生态推荐') }}</h2>
+          <p class="eco-hint">{{ t('官方内核的一手扩展，一键透传安装，源与落盘由 Pi 管理。') }}</p>
+          <div class="eco-grid">
+            <article v-for="card in ECO_CARDS" :key="card.pkg" class="eco-card">
+              <div class="eco-head">
+                <span class="eco-ic"><AppIcon :name="card.icon" :size="18" /></span>
+                <span class="eco-id">
+                  <strong :title="card.name">{{ card.name }}</strong>
+                  <span class="eco-sub">npm · v{{ card.version }}</span>
+                </span>
+              </div>
+              <p class="eco-desc">{{ card.desc }}</p>
+              <div class="eco-feats">
+                <span v-for="f in card.feats" :key="f" class="eco-feat">{{ f }}</span>
+              </div>
+              <div class="eco-foot">
+                <AppButton
+                  variant="primary"
+                  class="eco-install"
+                  :disabled="ecoInstalled(card.pkg) || ecoBusy === card.pkg"
+                  @click="installEco(card)"
+                >
+                  {{ ecoInstalled(card.pkg) ? t('已安装') : ecoBusy === card.pkg ? t('安装中…') : t('安装') }}
+                </AppButton>
+              </div>
+            </article>
+          </div>
+        </section>
       </div>
 
-    <!-- #96 DSH 形态「添加插件」弹窗：任意源 + 引导折叠 + 可信警告 + 安装钮 -->
+    <!-- 行卡「⋯」菜单：次级动作收这里，样式复用公共 ContextMenu。 -->
+    <Teleport to="body">
+      <div
+        v-if="rowMenuOpen && rowMenu"
+        ref="rowMenuEl"
+        class="ctx-menu"
+        :style="rowMenuStyle"
+        role="menu"
+        @keydown="onMenuKeydown"
+      >
+        <template v-if="rowMenu.kind === 'ext'">
+          <AppButton
+            variant="menu-item"
+            class="ctx-menu-item"
+            role="menuitem"
+            :disabled="!rowMenu.row.hasTools || !rowMenu.row.loaded"
+            :title="!rowMenu.row.loaded ? t('扩展已停用') : rowMenu.row.hasTools ? '' : t('该扩展不提供工具')"
+            @click="rowToolToggle"
+          >{{ rowMenu.row.enabled ? t('停用工具') : t('启用工具') }}</AppButton>
+          <AppButton
+            variant="menu-item"
+            class="ctx-menu-item danger"
+            role="menuitem"
+            :disabled="!rowMenu.row.removable"
+            :title="rowMenu.row.removable ? '' : t('内置扩展不能删除，只能停用')"
+            @click="rowRemove"
+          >{{ t('卸载') }}</AppButton>
+        </template>
+        <AppButton
+          v-else
+          variant="menu-item"
+          class="ctx-menu-item danger"
+          role="menuitem"
+          @click="rowPkgRemove"
+        >{{ t('移除') }}</AppButton>
+      </div>
+    </Teleport>
+
+    <!-- DSH 形态「添加插件」弹窗：任意源 + 引导折叠 + 可信警告 + 安装钮 -->
     <AppModal :open="showAddModal" :title="t('添加插件')" size="md" @close="showAddModal = false">
       <p class="modal-desc">{{ t('输入包名、GitHub 仓库或本地目录路径，透传给 Pi 安装；源语法与落盘位置由 Pi 决定。') }}</p>
       <div class="add-row">
@@ -777,3 +895,4 @@ onMounted(async () => {
 </template>
 
 <style src="./PluginsView.css" scoped></style>
+<style src="@/components/ui/ContextMenu.css" scoped></style>

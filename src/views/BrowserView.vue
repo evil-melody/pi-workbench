@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 /**
- * 浏览器会话（打开 / 抓取 / 截图能力的操作入口）。
- * 读取 `agent_browser_status`；打开走 `agent_browser_open`（在用户真实浏览器中跳转，
- * 对应的「抓取 / 截图」能力由 Pi 工具 `browser_fetch`/`browser_screenshot` 提供）。
+ * 浏览器会话。
+ * 读取 `agent_browser_status`；打开走 `agent_browser_open`。
  */
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -71,7 +70,7 @@ onMounted(refresh)
     <header class="aops-head">
       <div class="aops-title">
         <h1>{{ t('浏览器自动化') }}</h1>
-        <p class="muted">{{ t('在桌面浏览器中打开网页，或交给对话里的') }}<code>browser_fetch</code> / <code>browser_screenshot</code>{{ t('做页面抓取与无头截图。') }}</p>
+        <p class="muted">{{ t('在这里打开网页看内容。需要抓取页面文字或截图时，直接在对话里告诉助手。') }}</p>
       </div>
       <div class="aops-meta">
         <AppButton variant="icon" class="tool-btn" :disabled="busy" :title="t('刷新')" @click="refresh()">
@@ -83,7 +82,7 @@ onMounted(refresh)
     <div class="aops-toolbar">
       <div class="url-box">
         <AppIcon name="external" :size="14" />
-        <!-- AUDIT-004：原生 input → UI Kit AppInput（v-model + enter 行为不变） -->
+        <!-- 原生 input → UI Kit AppInput（v-model + enter 行为不变） -->
         <AppInput v-model="url" class="url-input" placeholder="https://example.com" @keyup.enter="open()" />
       </div>
       <AppButton variant="primary" class="btn primary" :disabled="busy" @click="open()">
@@ -110,7 +109,7 @@ onMounted(refresh)
     <div v-else class="empty-state">
       <div class="empty-icon"><AppIcon name="monitor" :size="20" /></div>
       <p class="empty-title">{{ t('没有进行中的浏览器会话') }}</p>
-      <p class="empty-hint">{{ t('输入网址点「打开」即可在本地浏览器跳转；抓取类能力在对话里用') }}<code>/browser</code>{{ t('触发。') }}</p>
+      <p class="empty-hint">{{ t('输入网址点「打开」即可查看；抓取和截图交给对话里的助手。') }}</p>
     </div>
   </section>
 </template>

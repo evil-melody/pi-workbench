@@ -19,7 +19,6 @@ import { buildRunShareText } from '@/utils/runShare'
  * 运行记录（对齐 WorkDSH「之前的运行记录」）：journal 按 session_open
  * 分段的历史会话列表，**默认 5 条**，「加载更多」每次再看 5 条。
  * 空列表整体隐藏——首页不该出现一块永远空着的板子。
- *
  * 行尾「···」按钮（点击 / 右键都出菜单）：置顶 / 重命名 / 分享 / 独立窗口 / 打开文件夹 /
  * 批量操作 / 归档 / 删除；运行中会话行改挂转菊，两者不同时出现。「批量操作」进入多选态，底部操作栏逐条
  * invoke run_meta_update。所有元数据写操作走 useRunMeta，

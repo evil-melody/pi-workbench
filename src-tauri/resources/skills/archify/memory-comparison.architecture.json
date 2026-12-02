@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AI Memory 方案对比",
+    "subtitle": "Mem0 vs Zep/Graphiti vs Letta/MemGPT vs LangMem — 速度、精度、成本三轴评估",
+    "output": "memory-comparison.html"
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 4,
+    "origin": [24, 100],
+    "gapX": 20,
+    "gapY": 28,
+    "cellW": 210,
+    "cellH": 64
+  },
+  "components": [
+    { "id": "mem0", "type": "backend", "label": "Mem0", "sublabel": "向量+图+KV 混合 / OSS Apache-2.0", "row": 0, "col": 0, "size": [210, 64], "tag": "55K stars" },
+    { "id": "zep", "type": "database", "label": "Zep / Graphiti", "sublabel": "时序知识图谱 / OSS Apache-2.0", "row": 0, "col": 1, "size": [210, 64], "tag": "5K stars" },
+    { "id": "letta", "type": "frontend", "label": "Letta / MemGPT", "sublabel": "OS 分层内存 / OSS Apache-2.0", "row": 0, "col": 2, "size": [210, 64], "tag": "21K stars" },
+    { "id": "langmem", "type": "cloud", "label": "LangMem", "sublabel": "LangGraph 原生记忆 / MIT", "row": 0, "col": 3, "size": [210, 64], "tag": "生态绑定" },
+
+    { "id": "mem0-latency", "type": "backend", "label": "检索延迟", "sublabel": "P50 ~1.0s（含 1 次 LLM）", "row": 1, "col": 0, "size": [210, 36], "tag": "⚠ 需 LLM" },
+    { "id": "zep-latency", "type": "database", "label": "检索延迟", "sublabel": "P50 ~155ms（无 LLM）", "row": 1, "col": 1, "size": [210, 36], "tag": "✅ 最快" },
+    { "id": "letta-latency", "type": "frontend", "label": "检索延迟", "sublabel": "P50 ~120ms（向量搜索）", "row": 1, "col": 2, "size": [210, 36], "tag": "✅ 快" },
+    { "id": "langmem-latency", "type": "cloud", "label": "检索延迟", "sublabel": "P95 ~18s", "row": 1, "col": 3, "size": [210, 36], "tag": "❌ 不可用" },
+
+    { "id": "mem0-loco", "type": "backend", "label": "LoCoMo 精度", "sublabel": "91.6%（新算法 2026.04）", "row": 2, "col": 0, "size": [210, 36], "tag": "✅ 高" },
+    { "id": "zep-loco", "type": "database", "label": "LoCoMo 精度", "sublabel": "94.7%（最新）", "row": 2, "col": 1, "size": [210, 36], "tag": "✅ 最高" },
+    { "id": "letta-loco", "type": "frontend", "label": "LoCoMo 精度", "sublabel": "74.0%（GPT-4o-mini）", "row": 2, "col": 2, "size": [210, 36], "tag": "⚠ 中等" },
+    { "id": "langmem-loco", "type": "cloud", "label": "LoCoMo 精度", "sublabel": "58.1%", "row": 2, "col": 3, "size": [210, 36], "tag": "❌ 低" },
+
+    { "id": "mem0-lme", "type": "backend", "label": "LongMemEval 精度", "sublabel": "94.8%（新算法）", "row": 3, "col": 0, "size": [210, 36], "tag": "✅ 最高" },
+    { "id": "zep-lme", "type": "database", "label": "LongMemEval 精度", "sublabel": "90.2%（最新）", "row": 3, "col": 1, "size": [210, 36], "tag": "✅ 高" },
+    { "id": "letta-lme", "type": "frontend", "label": "LongMemEval 精度", "sublabel": "N/A（未独立复现）", "row": 3, "col": 2, "size": [210, 36], "tag": "—" },
+    { "id": "langmem-lme", "type": "cloud", "label": "LongMemEval 精度", "sublabel": "23.4%（时序任务）", "row": 3, "col": 3, "size": [210, 36], "tag": "❌ 极低" },
+
+    { "id": "mem0-token", "type": "backend", "label": "构建成本", "sublabel": "~1.8K tokens/对话", "row": 4, "col": 0, "size": [210, 36], "tag": "✅ 低" },
+    { "id": "zep-token", "type": "database", "label": "构建成本", "sublabel": "~600K tokens/对话", "row": 4, "col": 1, "size": [210, 36], "tag": "❌ 极高" },
+    { "id": "letta-token", "type": "frontend", "label": "构建成本", "sublabel": "~10GB Git/实例", "row": 4, "col": 2, "size": [210, 36], "tag": "⚠ 存储高" },
+    { "id": "langmem-token", "type": "cloud", "label": "构建成本", "sublabel": "LangChain 生态内可复用", "row": 4, "col": 3, "size": [210, 36], "tag": "⚠ 生态绑定" },
+
+    { "id": "mem0-ease", "type": "backend", "label": "集成复杂度", "sublabel": "3 行代码 / REST API", "row": 5, "col": 0, "size": [210, 36], "tag": "✅ 最低" },
+    { "id": "zep-ease", "type": "database", "label": "集成复杂度", "sublabel": "Neo4j/FalkorDB 部署", "row": 5, "col": 1, "size": [210, 36], "tag": "⚠ 中等" },
+    { "id": "letta-ease", "type": "frontend", "label": "集成复杂度", "sublabel": "需全套 Letta 运行时", "row": 5, "col": 2, "size": [210, 36], "tag": "❌ 高" },
+    { "id": "langmem-ease", "type": "cloud", "label": "集成复杂度", "sublabel": "仅 LangGraph 生态", "row": 5, "col": 3, "size": [210, 36], "tag": "⚠ 生态绑定" },
+
+    { "id": "mem0-suitable", "type": "backend", "label": "适合场景", "sublabel": "通用 KB / 客服 / 推荐", "row": 6, "col": 0, "size": [210, 36], "tag": "⭐ 推荐" },
+    { "id": "zep-suitable", "type": "database", "label": "适合场景", "sublabel": "金融 / 合规 / 时序追踪", "row": 6, "col": 1, "size": [210, 36], "tag": "时效性" },
+    { "id": "letta-suitable", "type": "frontend", "label": "适合场景", "sublabel": "研究 / 多 Agent / 深度定制", "row": 6, "col": 2, "size": [210, 36], "tag": "灵活" },
+    { "id": "langmem-suitable", "type": "cloud", "label": "适合场景", "sublabel": "已用 LangGraph 的团队", "row": 6, "col": 3, "size": [210, 36], "tag": "生态" }
+  ],
+  "boundaries": [],
+  "connections": [],
+  "cards": [
+    { "dot": "cyan", "title": "结论：最快", "items": ["Zep/Graphiti — 155ms，无 LLM 参与检索，纯向量+BM25+图遍历", "Letta — 120ms 向量搜索，但需 Agent 自主多次调用，实际端到端延迟更高", "Mem0 — ~1s，需 1 次 LLM 调用做记忆提取后检索"] },
+    { "dot": "emerald", "title": "结论：最准", "items": ["LoCoMo：Zep 94.7% > Mem0 91.6% > Letta 74.0% > LangMem 58.1%", "LongMemEval：Mem0 94.8% > Zep 90.2%，Mem0 新算法在长时记忆召回上领先", "时序推理（事实变更追踪）：Zep 绝对优势，双时间模型是标准解"] },
+    { "dot": "rose", "title": "关键取舍", "items": ["Mem0：REST 即插即用 + 最低构建成本 + 最大社区 → KB 外挂首选", "Zep：检索最快 + 时序最强，但构建成本 600K tokens/对话，Neo4j 运维重", "Letta：最灵活架构，但不是 drop-in 组件，需全栈采纳 Letta 运行时", "LangMem：仅 LangGraph 生态内可用，延迟和精度均不满足实时场景"] }
+  ]
+}

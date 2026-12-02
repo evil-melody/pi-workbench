@@ -1,0 +1,285 @@
+/* 远端模型配置面板样式：自 SettingsView.css 整体迁入——
+ * 内核卡 / 手工模型卡 / 表单原语只服务模型配置，跟着逻辑一起离开设置页。
+ * 表单原语（field/password-row/form-*）此前只有模型分区在用，一并收在这里。 */
+.msp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.msp-desc {
+  margin: 0;
+}
+
+/* 内核自检卡片：放在模型之上，是「能不能跑起来」最先要看见的一关 */
+.kernel-card {
+  padding: var(--pad-card);
+  border: var(--stroke);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+
+.kernel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.kernel-head strong {
+  font-size: var(--fs-ui);
+}
+
+/* 说明独立成行：挤在标题行右缘时长句会把头部撑歪。 */
+.kernel-note {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+}
+
+/* 全局说明条：从「裸漂一行文字」收进一个有底的注记件。 */
+.msp-note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--stroke);
+  border-radius: var(--r);
+  background: var(--bg-panel);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+}
+
+.field > span:first-child {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.field.full {
+  grid-column: span 2;
+}
+
+.password-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.password-row .app-input {
+  flex: 1;
+}
+
+/* 与并排输入框同高：34px 会让这一行比上面的输入框矮 2px，右缘也跟着错位。 */
+.eye-btn {
+  width: var(--row-h);
+  height: var(--row-h);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .eye-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* 内核卡里按钮紧贴输入框下边框（间距 0）：补 8，模型卡不受影响。 */
+.kernel-card .form-actions {
+  margin-top: var(--sp-2);
+}
+
+.form-message {
+  margin: 0;
+  font-size: var(--fs-meta);
+}
+
+.form-message.ok {
+  color: var(--ok);
+}
+
+.form-message.err {
+  color: var(--danger);
+}
+
+/* 表单型选择器：宽度跟随所在列，与同列输入框同宽。 */
+.msp :deep(.app-select) {
+  width: 100%;
+}
+.msp :deep(.app-select .trigger) {
+  width: 100%;
+  font-size: var(--fs-md);
+}
+
+/* Models list */
+.models-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.model-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .model-card:hover {
+    border-color: var(--border-strong);
+  }
+}
+
+.model-card.default {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+/* 表头与折叠区的左右内衬对齐内核卡片（16），卡片内文字列才不会与上方错 2px。 */
+.model-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--pad-card);
+  cursor: pointer;
+  user-select: none;
+  /* 可展开的表头：hover 一档、按下再一档，键盘焦点用全局外环。 */
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+/* 折叠箭头：头部唯一的前置控件，展开态转 90°。 */
+.mh-caret {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.mh-caret.open {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) {
+  .model-header:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.model-header:active {
+  background: var(--bg-active);
+}
+
+.model-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  color: var(--accent);
+}
+
+.model-name {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-provider {
+  font-size: var(--fs-meta);
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.model-badges {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+/* 徽章形状收编基座 .st（ui-kit.css）——此处不再重复定义 padding/圆角/字号。
+   .badge 类名保留为选择钩子，只剩布局位。 */
+.badge {
+  flex: none;
+}
+
+/* 动作行住在展开体首行：头部只留身份与状态，窄窗不再被五个控件挤爆。 */
+.model-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
+  margin-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.model-actions .danger {
+  margin-left: auto;
+  color: var(--danger);
+}
+
+@media (hover: hover) {
+  .model-actions .danger:hover:not(:disabled) {
+    border-color: var(--danger);
+  }
+}
+
+.model-body {
+  padding: var(--sp-3) var(--pad-card) var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+/* 字段分组：身份 / 端点 / 参数三块各自成组，组间留呼吸，
+   说明标题把「两列-full 交替」的碎节奏收拢成层级。 */
+.field-group + .field-group {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px dashed var(--border);
+}
+
+.fg-title {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text-faint);
+  letter-spacing: 0.04em;
+}
+
+.field-group .form-grid {
+  margin-bottom: 0;
+}
+
+/* 空态统一由 ui-kit.css 的 .empty-state 提供（唯一实现）。 */

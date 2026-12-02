@@ -2,13 +2,9 @@
   <div class="app-shell">
     <Sidebar />
     <main class="app-main">
-      <!-- 拖拽带在所有页面顶部共用一条（文档流内，不覆盖控件）。 -->
-      <DragStrip />
+      <!-- 拖窗走 useTopDragZone 命中式：mac-overlay 顶部带内空白按下即
+           startDragging()，不占文档流、不拦控件，所有页面共用。 -->
       <div class="app-page">
-      <!--
-        对话页按「会话轮次」做 key：点「新会话」加一 → 强制重挂载，消息与流式状态清空。
-        其余页面按路径做 key：路径一变就重挂载（同路由换参数也不会读到上一条的陈旧数据）。
-      -->
       <router-view v-slot="{ Component, route }">
         <component :is="Component" :key="route.name === 'chat' ? `chat-${chatEpoch}` : route.path" />
       </router-view>
@@ -47,7 +43,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import CommandPalette from '@/components/search/CommandPalette.vue'
 import { chatEpoch } from '@/composables/useChatSession'
-import DragStrip from '@/components/layout/DragStrip.vue'
+import { mountTopDragZone } from '@/composables/useTopDragZone'
 import { useBackground } from '@/composables/useBackground'
 import { invoke } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted } from 'vue'
@@ -59,8 +55,12 @@ import { uninstallWebLogBridge } from '@/composables/useWebLog'
 
 const { closeAsk, dismissCloseAsk, resolveClose } = useBackground()
 
+// 顶部命中式拖拽带的解除句柄（非 Tauri 环境是空函数）。
+const unTopDrag = mountTopDragZone()
+
 // 模块级监听/计时器/console 劫持的唯一释放点：根组件卸载时统一收口。
 onBeforeUnmount(() => {
+  unTopDrag()
   stopRunActivity()
   stopApproval()
   uninstallWebLogBridge()

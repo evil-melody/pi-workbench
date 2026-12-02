@@ -211,4 +211,84 @@ describe('classifyEvent', () => {
     const named = classifyEvent({ type: 'message-start', pi_ts: 1 })
     expect(eventDisplayLabel(named!)).toBe('消息开始')
   })
+
+  it('团队调度关联：入参 team_id 与返回 details.run_id 截断前摘出', () => {
+    // 内核 tool_execution_* 的真实形状（pi docs/json.md 实证）：
+    // start 带 args.team_id，end 带 result.details.run_id。
+    const start = classifyEvent({
+      type: 'tool_execution_start',
+      toolCallId: 'tc1',
+      toolName: 'team_dispatch',
+      args: { team_id: 'team-abc', task: '干活' },
+    })
+    expect(start?.toolTeamId).toBe('team-abc')
+    // start 没有 result，不写 toolRunId
+    expect(start?.toolRunId).toBeUndefined()
+
+    const end = classifyEvent({
+      type: 'tool_execution_end',
+      toolCallId: 'tc1',
+      toolName: 'team_dispatch',
+      args: { team_id: 'team-abc', task: '干活' },
+      result: {
+        content: [{ type: 'text', text: '已在后台派发' }],
+        details: { run_id: 'run-77', real: true },
+      },
+    })
+    expect(end?.toolTeamId).toBe('team-abc')
+    expect(end?.toolRunId).toBe('run-77')
+  })
+
+  it('team_replay 长 content 不吞掉 details：摘取发生在 payload 截断前', () => {
+    // 重放返回的 content 很长，缩进 JSON 超 6000 字截断——details
+    // 排在 content 后面，从 payload 串里解析必然丢。
+    const fat = 'x'.repeat(7000)
+    const end = classifyEvent({
+      type: 'tool_execution_end',
+      toolCallId: 'tc2',
+      toolName: 'team_replay',
+      args: { team_id: 'team-abc', run_id: 'run-77', member: 'dev' },
+      result: {
+        content: [{ type: 'text', text: fat }],
+        details: { run_id: 'run-88', replay_of: 'run-77', member: 'dev', ok: true },
+      },
+    })
+    expect(end?.payload).toContain('已截断')
+    expect(end?.toolTeamId).toBe('team-abc')
+    expect(end?.toolRunId).toBe('run-88')
+  })
+
+  it('缺 team_id / run_id 时不写字段，不从文案里猜', () => {
+    // 普通工具没有 team_id
+    const plain = classifyEvent({ type: 'tool_execution_start', toolName: 'bash', args: { command: 'ls' } })
+    expect(plain?.toolTeamId).toBeUndefined()
+    // 有 team_id 但返回没有 details.run_id：不猜「运行 #xxxx」
+    const noRun = classifyEvent({
+      type: 'tool_execution_end',
+      toolName: 'team_dispatch',
+      args: { team_id: 'team-abc' },
+      result: { content: [{ type: 'text', text: '已在后台派发团队任务，运行 #ab12cd34' }] },
+    })
+    expect(noRun?.toolTeamId).toBe('team-abc')
+    expect(noRun?.toolRunId).toBeUndefined()
+    // 有 run_id 但入参缺 team_id：同样不凑一对
+    const noTeam = classifyEvent({
+      type: 'tool_execution_end',
+      toolName: 'team_dispatch',
+      args: { task: '干活' },
+      result: { details: { run_id: 'run-99' } },
+    })
+    expect(noTeam?.toolTeamId).toBeUndefined()
+    expect(noTeam?.toolRunId).toBe('run-99')
+  })
+
+  it('tool_call 侧不摘 run_id（result 只在 end 事件上）', () => {
+    const call = classifyEvent({
+      type: 'tool_call',
+      toolName: 'team_replay',
+      toolArgs: { team_id: 'team-x' },
+    })
+    expect(call?.toolTeamId).toBe('team-x')
+    expect(call?.toolRunId).toBeUndefined()
+  })
 })

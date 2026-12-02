@@ -4,14 +4,12 @@ import { ref } from 'vue'
 import { IN_TAURI } from '@/composables/usePi'
 
 /**
- * B1 硬审批的前端回路：
- *
+ * 硬审批的前端回路：
  * Pi 扩展（agent-tool-gate）在内核里调 `ctx.ui.confirm(...)` 时，内核经 stdout
  * 发出一行 `{"type":"extension_ui_request","id":<uuid>,"method":"confirm",...}`，
  * 桥（pi_bridge reader）原样转成 `pi://event` 推到前端；用户在 UI 上点
  * 批准/拒绝后，宿主经 `pi_ui_response` 回送
  * `{"type":"extension_ui_response","id","confirmed":bool}`，内核按 id 解析。
- *
  * 用户不回应（关掉了通知 / 事件丢失）时，扩展侧超时兜底 fail-closed，
  * 所以前端只管展示与回送，不需要做超时逻辑。
  */
@@ -69,7 +67,7 @@ export function useApproval() {
     }).catch(() => {})
   }
 
-  /** 不回应直接清掉（用户关掉横幅）——扩展侧超时后 fail-closed。 */
+  /** 不回应直接清掉——扩展侧超时后 fail-closed。 */
   function dismiss(id: string) {
     requests.value = requests.value.filter((r) => r.id !== id)
   }

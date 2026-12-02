@@ -6,7 +6,6 @@ import { applyEvent, emptyUsageState, type EventCtx } from '@/composables/piEven
 
 /**
  * 侧栏运行记录 → 对话页的跨组件回放请求。
- *
  * 侧栏活得比对话页久（点记录时对话页可能还没挂载），不能走 props：
  * 这里放一个模块级信箱，对话页 watch 到非空就消费回放并清空。
  */
@@ -20,13 +19,11 @@ export const pendingReplayIndex = ref<number | null>(null)
 export const activeReplayIndex = ref<number | null>(null)
 
 /**
- * A4/G4 崩溃重放与会话持久化：从 B2 journal（`pi_journal_read` 读回的
+ * A4/ 崩溃重放与会话持久化：从 journal（`pi_journal_read` 读回的
  * `pi://event` 审计流）重建会话转写。journal 每条事件都带 enrich 后的
  * seq/ts 锚点，按序喂给与实时通道同一套 `applyEvent` 折算——重放与实况
  * 走同一逻辑，不会分叉。
- *
- * G4 起转写覆盖双侧：user prompt 原文本就在 journal 里（message_end 的
- * role=user 实证），回放通道（ctx.replay）把它落成 user 气泡，正文剥掉
+ * 起转写覆盖双侧：user prompt 原文本就在 journal 里，回放通道（ctx.replay）把它落成 user 气泡，正文剥掉
  * dispatchToPi 的 preamble 前缀与 buildPrompt 的附件块。
  */
 export interface ReplayResult {
@@ -38,7 +35,6 @@ export interface ReplayResult {
 
 /**
  * 一段会话在 journal 里的范围。
- *
  * 分段依据是桥落的 `session_open`（带 cwd）。内核重启 / 空闲回收 / 冷启动
  * 会在同 cwd 再落普通标记——那是同一段对话的续段，不是新会话；只有 cwd 变化
  * 或 `reason:"new"`（点「新会话」）才是真正的边界。
@@ -72,10 +68,10 @@ function groupRange(opens: SessionOpen[], at: number): [number, number] {
   return [start, end]
 }
 
-/// journal 是**多项目共用**的（内核按 cwd 启停，事件全流进同一个文件）。
-/// 回放只取当前项目最近一段会话（含同一对话的内核重启续段）到**下一个**
-/// 标记之间的事件——切到结尾会把下一个项目的段也包进来（串项目的根因）。
-/// 尾斜杠视为同一目录。
+// / journal 是**多项目共用**的（内核按 cwd 启停，事件全流进同一个文件）。
+// / 回放只取当前项目最近一段会话（含同一对话的内核重启续段）到**下一个**
+// / 标记之间的事件——切到结尾会把下一个项目的段也包进来（串项目的根因）。
+// / 尾斜杠视为同一目录。
 export function selectSessionEvents(events: any[], cwd?: string): any[] {
   if (!cwd) return events
   const target = normDir(cwd)
@@ -94,9 +90,9 @@ export function selectSessionEvents(events: any[], cwd?: string): any[] {
 }
 
 /** 从 journal 重建转写。`lastN` 限制只取末尾 N 条事件（缺省全量）。
- *  `cwd` 非空时只重建该项目的最近一次会话（见 selectSessionEvents）。
- *  `sessionIndex` 指定 journal 全局段号（来自 pi_journal_sessions 的 index，
- *  运行记录点击回放用）；给出时优先生效，`cwd` 退化为一致性校验。 */
+ * `cwd` 非空时只重建该项目的最近一次会话（见 selectSessionEvents）。
+ * `sessionIndex` 指定 journal 全局段号（来自 pi_journal_sessions 的 index，
+ * 运行记录点击回放用）；给出时优先生效，`cwd` 退化为一致性校验。 */
 export async function loadReplay(
   lastN?: number,
   cwd?: string,
@@ -176,7 +172,6 @@ export interface RunRecord {
 /**
  * 运行记录列表（WorkDSH「之前的运行记录」对位）：后端把 journal 的连续同 cwd
  * 段并成一次会话（内核重启不算新会话），前端按 cwd 过滤、**新→旧**排序。
- *
  * `includeArchived` 透传给后端 `pi_journal_sessions`：后端已在合并层
  * 过滤 deleted、默认过滤 archived、置顶段提前、title 覆盖——
  * 前端只负责透参与展示标记，不再做第二套合并。
@@ -209,7 +204,7 @@ export async function listRunHistory(cwd?: string, includeArchived = false): Pro
       }
     })
     // 零任务的段（内核自动启停、只留启动标记）不是「运行记录」：
-    // 列出来只会是一排「（该会话没有用户消息）」噪音。
+    // 列出来只会是一排「」噪音。
     .filter((s) => Number.isInteger(s.index) && s.prompts > 0)
     // 最新在顶部：后端 `pi_journal_sessions` 已按 pinned desc + 段号 desc 排好，
     // 但段号 ≠ 结束时间（长会话跨段、归档/置顶不改段号），且前端此前多一次
@@ -237,7 +232,6 @@ function orderKey(r: RunRecord): number {
 /**
  * 独立回放窗口的 query 目标（后端 `open_replay_window` 用 hash 路由拉起：
  * `#/chat?replay=<段号>&cwd=<目录>`）。纯函数，可单测。
- *
  * 段号缺失 / 非整数 / 负数都视为「不是回放窗口」，返回 null；
  * cwd 缺省时退回空串（调用方决定要不要用活动项目目录兜底）。
  */

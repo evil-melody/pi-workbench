@@ -2,14 +2,14 @@
 import { t } from '@/i18n'
 /**
  * 项目工作台 —— 覆盖 `ProjectService` 的全部能力面：
- *   get / updateConfig（修订 + token 预算）/ addWorkItem / updateWorkItem /
- *   addAsset / removeAsset / linkTask / taskContext。
- *
+ * get / updateConfig（修订 + token 预算）/ addWorkItem / updateWorkItem /
+ * addAsset / removeAsset / linkTask / taskContext。
  * 与内核（Pi）融合：保存配置与绑定会话任务后，Pi 每轮可从
  * `project_task_context` 拿到「项目 + 配置 + 本次会话引用的能力」，
  * 从而在项目上下文中工作，而不是只在空白会话里跑。
  */
 import { computed, onMounted, ref } from 'vue'
+import { pendingWorktree } from '@/composables/useChatSession'
 import { useRoute, useRouter } from 'vue-router'
 import { invoke } from '@tauri-apps/api/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -26,6 +26,7 @@ import FilesWorkspace from '@/components/fs/FilesWorkspace.vue'
 import TerminalPanel from '@/components/terminal/TerminalPanel.vue'
 import AgentBrowserPane from '@/components/chat/AgentBrowserPane.vue'
 import WorktreePanel from '@/components/worktrees/WorktreePanel.vue'
+import CodebaseIndexCard from '@/components/panels/CodebaseIndexCard.vue'
 import { PICK_TIMEOUT_NOTE, pickDirectoryGuarded } from '@/composables/useDirPicker'
 import {
   addAsset,
@@ -117,7 +118,7 @@ const pickingDir = ref(false)
 
 async function bindDirectory() {
   pickingDir.value = true
-  // AUDIT-016①：同 ProjectsView——系统选择器不返回时超时复位并明示，
+  // 同 ProjectsView——系统选择器不返回时超时复位并明示，
   // 不把界面永久停在 picking 态。
   const { dir, timedOut } = await pickDirectoryGuarded(app.value?.path)
   pickingDir.value = false
@@ -373,10 +374,20 @@ async function refresh() {
   loading.value = false
 }
 
-async function goChat(panel?: string) {
+async function goChat() {
   // 直接深链进工作台时活动项目未必是这一个，先落一次再跳，避免对话页读到旧项目。
   await invoke('project_set_active', { id: projectId.value }).catch(() => {})
-  router.push(panel ? { path: '/chat', query: { panel } } : '/chat')
+  router.push('/chat')
+}
+
+/**
+ * 「在此对话」：worktree 面板已从对话页裁出，切入走模块级交接位——
+ * 写 pendingWorktree、设活动项目、跳对话页，ChatView 挂载时消费。
+ */
+async function enterWorktreeChat(payload: { path: string; branch: string }) {
+  await invoke('project_set_active', { id: projectId.value }).catch(() => {})
+  pendingWorktree.value = payload
+  router.push('/chat')
 }
 
 // ── 计划项：状态筛选 + 行内编辑 ────────────────────────────────
@@ -455,7 +466,14 @@ async function saveEdit() {
   }
 }
 
-onMounted(refresh)
+onMounted(() => {
+  // ⋯ 菜单「并行工作区」带 ?tab=worktree 跳入时落位对应页签
+  const q = route.query.tab
+  if (typeof q === 'string' && (['config', 'work-items', 'assets', 'activity', 'files', 'term', 'browser', 'worktree'] as const).includes(q as Tab)) {
+    tab.value = q as Tab
+  }
+  refresh()
+})
 </script>
 
 <template>
@@ -468,49 +486,59 @@ onMounted(refresh)
   </section>
 
   <section v-else class="pw" :class="{ tool: toolTab }">
-    <header class="pw-head">
-      <AppButton variant="icon" class="pw-back" :title="t('返回项目列表')" :aria-label="t('返回项目列表')" @click="router.push('/projects')">
-        <AppIcon name="arrow-left" :size="15" />
-      </AppButton>
-      <span class="pw-icon"><AppIcon name="folder" :size="20" /></span>
-      <div class="pw-title">
-        <strong :title="app.name">{{ app.name }}</strong>
-        <!-- 没有描述就不占一行：空项目不再显示「暂无描述」这句填充文案。 -->
-        <small v-if="app.description" :title="app.description">{{ app.description }}</small>
-      </div>
-      <!-- 模式切换器常驻头部：进入工作台不消失，与对话页共用同一份档位。 -->
-      <ModeSwitcher :model-value="thinkingLevel" width="auto" @update:model-value="setThinkingMode" />
-      <!-- 绑了目录的项目才有并行工作区：直达对话页抽屉，不用先找按钮。 -->
-      <AppButton
-        v-if="app.path"
-        variant="secondary"
-        class="pw-open-wt"
-        :title="t('打开并行工作区（worktree / 舰队 / 冲突预测）')"
-        @click="goChat('worktree')"
-      >
-        <AppIcon name="layers" :size="14" />
-        <span>{{ t('并行工作区') }}</span>
-      </AppButton>
-      <AppButton variant="primary" class="pw-open-chat" @click="goChat()">
-        <AppIcon name="chat" :size="14" />
-        <span>{{ t('在对话中打开') }}</span>
-      </AppButton>
-    </header>
-
-    <div class="pw-meta">
-      <span class="pw-chip">{{ t('修订 {0}', [revisionInfo.replace(t('修订 #'), '#')]) }}</span>
-      <span v-if="app.path" class="pw-chip pw-chip-path" :title="app.path">{{ app.path }}</span>
-      <span v-else class="pw-chip pw-chip-muted">{{ t('未绑定目录') }}<AppButton variant="text" class="pw-chip-btn" :disabled="pickingDir" @click="bindDirectory">
-          {{ pickingDir ? t('选择中…') : t('选择目录') }}
+    <!-- 头部两行制：第一行来路与处境（面包屑 + 元信息），第二行身份与动作。 -->
+    <div class="pw-header">
+      <div class="pw-topbar">
+        <AppButton variant="icon" class="pw-back" :title="t('返回项目列表')" :aria-label="t('返回项目列表')" @click="router.push('/projects')">
+          <AppIcon name="arrow-left" :size="15" />
         </AppButton>
-      </span>
-      <span v-if="stamp(app.updated_at)" class="pw-chip pw-chip-muted">{{ t('更新于 {0}', [stamp(app.updated_at)]) }}</span>
+        <nav class="pw-crumb">
+          <AppButton variant="text" class="pw-crumb-link" @click="router.push('/projects')">{{ t('项目列表') }}</AppButton>
+          <span class="pw-crumb-sep" aria-hidden="true">/</span>
+          <span class="pw-crumb-current" :title="app.name">{{ app.name }}</span>
+        </nav>
+        <div class="pw-meta">
+          <span class="pw-chip">{{ t('修订 {0}', [revisionInfo.replace(t('修订 #'), '#')]) }}</span>
+          <span v-if="app.path" class="pw-chip pw-chip-path" :title="app.path">{{ app.path }}</span>
+          <span v-else class="pw-chip pw-chip-muted">{{ t('未绑定目录') }}<AppButton variant="text" class="pw-chip-btn" :disabled="pickingDir" @click="bindDirectory">
+              {{ pickingDir ? t('选择中…') : t('选择目录') }}
+            </AppButton>
+          </span>
+          <span v-if="stamp(app.updated_at)" class="pw-chip pw-chip-muted">{{ t('更新于 {0}', [stamp(app.updated_at)]) }}</span>
+        </div>
+      </div>
+
+      <header class="pw-head">
+        <span class="pw-icon"><AppIcon name="folder" :size="20" /></span>
+        <div class="pw-title">
+          <strong :title="app.name">{{ app.name }}</strong>
+          <!-- 没有描述就不占一行。 -->
+          <small v-if="app.description" :title="app.description">{{ app.description }}</small>
+        </div>
+        <!-- 模式切换器常驻头部：进入工作台不消失，与对话页共用同一份档位。 -->
+        <ModeSwitcher :model-value="thinkingLevel" width="auto" @update:model-value="setThinkingMode" />
+        <!-- 绑了目录的项目才有并行工作区：面板在本页，按钮就是切页签。 -->
+        <AppButton
+          v-if="app.path"
+          variant="secondary"
+          class="pw-open-wt"
+          :title="t('打开并行工作区（worktree / 舰队 / 冲突预测）')"
+          @click="tab = 'worktree'"
+        >
+          <AppIcon name="layers" :size="14" />
+          <span>{{ t('并行工作区') }}</span>
+        </AppButton>
+        <AppButton variant="primary" class="pw-open-chat" @click="goChat()">
+          <AppIcon name="chat" :size="14" />
+          <span>{{ t('在对话中打开') }}</span>
+        </AppButton>
+      </header>
     </div>
 
     <p v-if="errorText" class="pw-error">{{ errorText }}</p>
     <p v-if="okText" class="pw-ok">{{ okText }}</p>
 
-    <nav class="pw-tabs" role="tablist" :aria-label="t('项目视图')" @keydown="onTablistKeydown">
+    <nav class="pw-tabs" data-osb-off role="tablist" :aria-label="t('项目视图')" @keydown="onTablistKeydown">
       <AppButton
         v-for="t in TABS"
         :key="t.key"
@@ -545,6 +573,10 @@ onMounted(refresh)
           <AppTextarea v-model="configDraft" :rows="6" :placeholder="t('项目背景、协作规范与输出约束')" />
         </div>
 
+        <!-- 代码库索引从轨迹面板搬过来——索引是项目资产的生命周期，
+             不是本次请求的轨迹；放在这里和指令预算同属项目级配置。 -->
+        <CodebaseIndexCard :project-id="projectId" />
+
         <div class="pw-pane-block">
           <b class="pw-label">{{ t('绑定能力') }}</b>
           <AppTextarea
@@ -553,7 +585,7 @@ onMounted(refresh)
             mono
             :placeholder="t('skill:pdf-tools 解析 PDF expert:reviewer 代码评审')"
           />
-          <small class="pw-hint">{{ t('每行一条，格式') }}<code>{{ t('kind:id 名称') }}</code>{{ t('；可用 kind：skill / expert / connector。 当前已绑定 {0} 项。', [boundCaps.length]) }}</small>
+          <small class="pw-hint">{{ t('每行一条：') }}<code>{{ t('类型:标识 名称') }}</code>{{ t('；类型填 skill / expert / connector。当前已绑定 {0} 项。', [boundCaps.length]) }}</small>
         </div>
 
         <div class="pw-pane-actions">
@@ -673,7 +705,7 @@ onMounted(refresh)
             v-model="taskCaps"
             :rows="3"
             mono
-            :placeholder="t('本次会话只借用这些能力（每行一条 kind:id）')"
+            :placeholder="t('本次会话只借用这些能力（每行一条 类型:标识）')"
           />
           <div class="pw-pane-actions">
             <AppButton variant="primary" class="pw-primary" :disabled="linking || !sessionId.trim() || !taskTitle.trim()" @click="bindSession">
@@ -696,9 +728,24 @@ onMounted(refresh)
       <FilesWorkspace v-else-if="tab === 'files' && app.path" :root="app.path" />
       <TerminalPanel v-else-if="tab === 'term' && app.path" :cwd="app.path" :root="app.path" />
       <AgentBrowserPane v-else-if="tab === 'browser'" />
-      <WorktreePanel v-else-if="tab === 'worktree' && app.path" :root="app.path" />
+      <WorktreePanel v-else-if="tab === 'worktree' && app.path" :root="app.path" :cwd="app.path" @enter="enterWorktreeChat" />
+      <!-- 空态给动作：出口长在空态自己身上。 -->
       <div v-else-if="needPath" class="pw-pane">
-        <p class="pw-empty">{{ t('这个项目还没有工作目录 —— 先在上面点「选择目录」，再回来开工具。') }}</p>
+        <div class="empty-state">
+          <span class="empty-icon"><AppIcon name="folder" :size="18" /></span>
+          <p class="empty-title">{{ t('这个项目还没有工作目录') }}</p>
+          <p class="empty-hint">{{ t('绑定一个本地目录后，文件、终端与并行工作区都在这里打开。') }}</p>
+          <div class="empty-actions">
+            <AppButton variant="primary" class="pw-empty-bind" :disabled="pickingDir" @click="bindDirectory">
+              <AppIcon name="folder-plus" :size="14" />
+              {{ pickingDir ? t('选择中…') : t('选择目录') }}
+            </AppButton>
+            <AppButton variant="secondary" class="pw-empty-chat" @click="goChat()">
+              <AppIcon name="chat" :size="14" />
+              {{ t('在对话中打开') }}
+            </AppButton>
+          </div>
+        </div>
       </div>
     </div>
 

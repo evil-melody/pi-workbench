@@ -3,7 +3,6 @@ import { cleanErrorDetail, ipcErrorText } from '@/i18n/errors'
 
 /**
  * 运行环境探测。
- *
  * Tauri v2 会在 `window` 上注入 `__TAURI_INTERNALS__`；纯浏览器（`pnpm dev` /
  * 构建产物直开）没有它。本仓凡走 Tauri 命令的能力，缺这个全局时必然静默失败、
  * 页面看起来像「卡死」。统一在这里判定，供守卫与横幅共用。
@@ -89,7 +88,6 @@ const TECH_TRACE =
 
 /**
  * 把底层 IPC 错误转成用户能读懂的文案。
- *
  * 后端错误有两层：结构化 `{ code, params, detail }`（新命令），或约定形状的
  * 字符串 `code` / `code: detail`（存量命令）。两种都先查错误码词条，
  * 查不到才退回清洗后的 `detail`，任何阶段都不把 raw key / 堆栈显示给用户。

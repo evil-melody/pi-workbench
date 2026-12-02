@@ -1,5 +1,5 @@
 /*
- * #66 M8：MCP 加载进度条。与队列 strip / 步骤条同一视觉家族：
+ * MCP 加载进度条。与队列 strip / 步骤条同一视觉家族：
  * hairline 边框 + elev 底 + meta 字号，临时状态条不抢对话主内容。
  */
 .mcp-strip {

@@ -1,5 +1,5 @@
 /*
- * 产物卡（#66 M9）：wrapper 承载 hover 快捷键「添加到对话」。
+ * 产物卡：wrapper 承载 hover 快捷键「添加到对话」。
  * 卡片本体是 button，操作键必须放在它外面（button 套 button 是非法 HTML）。
  */
 .acard-wrap {

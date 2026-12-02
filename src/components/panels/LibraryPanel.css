@@ -16,40 +16,36 @@
   line-height: var(--lh-body);
 }
 
-/* 页头两列：左标题/说明，右容量。容量只占 240px，不再是一整条横贯的线。 */
+/* 页头走全局 page-head 基座（标题+副标题+右侧动作带，零重复）。
+   右列竖排：配额在上、动作带在下，贴页头右缘。 */
 .lib-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  flex-wrap: wrap;
-  /* 与插件页同一档：页头到工具条 16，不再单独用 24。 */
   margin-bottom: var(--sp-4);
 }
 
-.lib-header h1 {
-  margin: 0 0 var(--sp-3);
-  font-size: var(--fs-page);
-  line-height: var(--lh-page);
-  font-weight: var(--fw-page);
-  letter-spacing: -0.2px;
+.lib-quota-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-2);
 }
 
-.lib-header .muted {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--fs-md);
+.lib-head-search {
+  width: 190px;
+}
+
+.lib-header :deep(.app-btn.v-icon) {
+  width: var(--row-h);
+  height: var(--row-h);
 }
 
 /* 空态统一走 ui-kit 的 .empty-state；页面不再保留第三套 .lib-empty。 */
 
 /* ── Toolbar ────────────────────────────────────────────────── */
+/* 工具带只剩页签：搜索/导入/新建/刷新升进页头动作带。 */
 .lib-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-4);
-  flex-wrap: wrap;
   margin-bottom: var(--sp-4);
 }
 
@@ -97,35 +93,11 @@
 }
 
 .lib-tab.active {
-  background: var(--bg-elev);
-  color: var(--text);
+  /* 白上白防线：bg-panel 容器上压 bg-elev 浅档同为白——选中统一 accent-soft 底 + accent 字。 */
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
 }
-
-.lib-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.lib-tools :deep(.app-input) {
-  width: 220px;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  /* 与两侧 36 高按钮同高；8px 上下内衬只是把 36 凑出来。 */
-  height: var(--row-h);
-  padding: 0 var(--sp-3);
-  background: var(--bg-panel);
-  color: var(--text);
-  font-size: var(--fs-ui);
-}
-
-/* 工具条末位图标键：28 会让这一排高低不齐，统一 36。 */
-.lib-tools :deep(.app-btn.v-icon) {
-  width: var(--row-h);
-  height: var(--row-h);
-}
-
-/* 工具条按钮统一由 AppButton 变体决定，页面不再重定义 .tool-btn。 */
 
 
 .lib-status {
@@ -166,6 +138,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 纵向滚动容器隐含 overflow-x:auto；子像素舍入的几 px 溢出不该画横条。 */
+  overflow-x: hidden;
 }
 
 .lib-tree {
@@ -182,12 +156,55 @@
 .tree-head {
   display: flex;
   align-items: center;
+  gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-micro);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+/* 目录页签的滚动主体：目录列表 + 「最近」组 + mint 注记一起滚，
+   树头 sticky 固定，双视图开关不跟着内容漂走。 */
+.tree-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.tree-scroll .tree-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+}
+
+.tree-scroll .tree-list,
+.tree-scroll .lib-grid {
+  flex: none;
+  overflow: visible;
+}
+
+/* 双视图开关：文档列表 / 素材网格，贴 tree-head 右缘。 */
+.tree-view-switch {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 2px;
+  text-transform: none;
+}
+
+.tv-btn {
+  width: 24px;
+  height: 24px;
+  color: var(--text-faint);
+}
+
+.tv-btn.on {
+  background: var(--accent-dim);
+  color: var(--accent);
 }
 
 .tree-list {
@@ -205,7 +222,7 @@
   /* 行高固定 32：文字行与无名称行同高，6px 上下内衬是旧写法。 */
   min-height: 32px;
   padding: 0 var(--sp-3);
-  /* AUDIT-017②：缩进由模板经 --tree-indent 传入（功能性动态值，豁免铁律）。 */
+  /* 缩进由模板经 --tree-indent 传入（功能性动态值，豁免铁律）。 */
   padding-left: var(--tree-indent, 12px);
   color: var(--text-dim);
   font-size: var(--fs-meta);
@@ -222,8 +239,9 @@
 }
 
 .tree-node.active {
-  background: var(--accent-dim);
-  color: var(--accent);
+  /* 板口径：目录选中态只加浅底不加色块——中性 bg-active，文字回主墨。 */
+  background: var(--bg-active);
+  color: var(--text);
 }
 
 .tree-name {
@@ -237,6 +255,45 @@
 .tree-badge {
   font-size: var(--fs-micro);
   color: var(--text-faint);
+}
+
+/* 「最近」分组：目录列表下方的次级带——组头同 tree-head 口径但弱一档。 */
+.tree-recent {
+  border-top: 1px solid var(--border-soft);
+  padding-bottom: var(--sp-1);
+}
+
+.tree-subhead {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.tree-none {
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-micro);
+}
+
+/* mint 注记件（G4 语义色分家）：mint 软底只用来「解释边界」，不当行动按钮使。 */
+.tree-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: var(--sp-3) var(--sp-2) var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  background: var(--accent-soft);
+  color: var(--text-dim);
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+}
+
+.tree-callout .app-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
 }
 
 /* 树内空态走 ui-kit 的 .empty-state.is-compact，页面不再单独定义 .tree-empty。 */
@@ -282,12 +339,9 @@
   outline: none;
 }
 
+/* 未保存旗收编基座 .st run——此处只剩布局位。 */
 .preview-dirty {
-  padding: 2px var(--sp-2);
-  border-radius: var(--r-full);
-  background: var(--accent-dim);
-  color: var(--accent);
-  font-size: var(--fs-micro);
+  flex-shrink: 0;
 }
 
 /* ── 配额条 ─────────────────────────────────────────────────── */
@@ -313,7 +367,7 @@
   min-width: 3px;
   border-radius: var(--r-full);
   background: var(--accent);
-  /* AUDIT-017①：宽度由模板经 --quota-w 传入（功能性动态值，豁免铁律）。 */
+  /* 宽度由模板经 --quota-w 传入（功能性动态值，豁免铁律）。 */
   width: var(--quota-w, 0%);
   transition: width var(--dur) var(--ease);
 }
@@ -351,19 +405,9 @@
   font-weight: 600;
 }
 
+/* 转换状态旗收编基座 .st（ok 可检索 / bad 失败）——只剩行尾推右位。 */
 .hit-convert {
   margin-left: auto;
-  padding: 2px var(--sp-2);
-  border-radius: var(--r-full);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-}
-
-.hit-convert.bad {
-  background: var(--warn-soft);
-  color: var(--warn);
 }
 
 .hit-meta {
@@ -386,18 +430,98 @@
 }
 
 /* ── 目录节点的草稿 / 停用标记 ──────────────────────────────── */
+/* 状态旗收编基座 .st（ui-kit.css）——此处只剩布局位。 */
 .tree-flag {
   flex-shrink: 0;
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-full);
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: var(--fs-micro);
 }
 
-.tree-flag.off {
+/* 网格视图：扁平资产卡，封面图标 + 名称 + 元信息 + 行尾 ⋯。 */
+.lib-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+}
+
+.lib-grid-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--sp-3) var(--sp-2) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-elev);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .lib-grid-card:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.lib-grid-card.active {
+  border-color: var(--accent);
   background: var(--accent-dim);
+}
+
+.lg-cover {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+}
+
+.lg-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lg-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
   color: var(--text-faint);
+}
+
+.lg-flag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}
+
+/* 网格卡行尾 ⋯：hover 才现身，与侧栏 ws-more 同一习惯。 */
+.lg-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+  color: var(--text-faint);
+}
+
+@media (hover: hover) {
+  .lib-grid-card:hover .lg-more,
+  .lg-more:focus-visible {
+    opacity: 1;
+  }
 }
 
 /* ── 预览元信息 ─────────────────────────────────────────────── */
@@ -416,12 +540,9 @@
   color: var(--warn);
 }
 
+/* 草稿旗收编基座 .st warn——此处只剩布局位。 */
 .preview-flag {
-  padding: 2px var(--sp-2);
-  border-radius: var(--r-full);
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: var(--fs-micro);
+  flex-shrink: 0;
 }
 
 .preview-note {
@@ -680,14 +801,8 @@
     mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
   }
 
-  .lib-tools {
-    width: 100%;
-    /* 不换行时输入框被三个按钮挤到 74px，占位文案截半；换行后输入框独占第一行。 */
-    flex-wrap: wrap;
-  }
-
-  .lib-tools :deep(.app-input) {
-    width: 100%;
+  /* 窄屏动作带：搜索框独占第一行，按钮组落到第二行（旧 lib-tools 口径迁移）。 */
+  .lib-head-search {
     flex: 1 1 100%;
     min-width: 0;
   }

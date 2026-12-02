@@ -1,0 +1,18 @@
+{
+  "created_at": 1795081303836,
+  "gates": [],
+  "id": "7b09b2d733c1",
+  "lead": "e:code-crew-team-lead",
+  "member_overrides": {},
+  "members": [
+    "e:code-crew-team-lead",
+    "e:code-investigator",
+    "e:code-implementer",
+    "e:code-test-writer",
+    "e:code-verifier",
+    "e:code-reviewer"
+  ],
+  "name": "代码小队",
+  "on_failure": "stop",
+  "strategy": "sequential"
+}

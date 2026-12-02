@@ -1,19 +1,17 @@
 import { t } from '@/i18n'
 /**
  * 资料库域前端封装。
- *
  * 命令签名与 Rust 侧一致（camelCase 入参）：
- *   library_list / library_marks / library_stats / library_tree
- *   library_read / library_write / library_create / library_import
- *   library_rename / library_move / library_remove / library_set_enabled
- *   library_publish / library_revisions / library_rollback
- *   library_search / library_open / library_bytes
- *
+ * library_list / library_marks / library_stats / library_tree
+ * library_read / library_write / library_create / library_import
+ * library_rename / library_move / library_remove / library_set_enabled
+ * library_publish / library_revisions / library_rollback
+ * library_search / library_open / library_bytes
  * 界面上必须体现的四条语义（不是「记一下」，是真会报错的）：
- *   1. 停用的资产读正文一律被拒（library/disabled），历史任务引用也不例外；
- *   2. 草稿必须显式发布才进检索，草稿本身不参与搜索；
- *   3. 转换器失败只标记「不可搜索」，原件完好无损；
- *   4. 单文件 50 MiB / 合计 5 GiB 由后端卡，前端只负责显示用量。
+ * 1. 停用的资产读正文一律被拒（library/disabled），历史任务引用也不例外；
+ * 2. 草稿必须显式发布才进检索，草稿本身不参与搜索；
+ * 3. 转换器失败只标记「不可搜索」，原件完好无损；
+ * 4. 单文件 50 MiB / 合计 5 GiB 由后端卡，前端只负责显示用量。
  */
 import { invoke } from '@tauri-apps/api/core'
 import { listOf } from '@/utils/ipc'

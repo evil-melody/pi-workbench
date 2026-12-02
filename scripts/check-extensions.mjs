@@ -97,6 +97,13 @@ function registerTool(obj, where) {
   if (!isFunctionLike(execute)) {
     return fail(`${where}: 工具「${label}」缺少 execute 函数`)
   }
+  // promptSnippet 缺失 = 工具不进 system prompt 的文字清单（内核 system-prompt.js
+  // 只把有 snippet 的工具列进 <tools> 段）。schema 里在场，但弱模型按文字清单判
+  // 「有没有」——#93 的 team_dispatch 幻觉根因就是 25 个扩展工具全缺 snippet。
+  const snippet = propertyValue(obj, 'promptSnippet')
+  if (!snippet || !ts.isStringLiteralLike(snippet)) {
+    return fail(`${where}: 工具「${label}」缺少 promptSnippet（缺失则不进模型文字工具清单）`)
+  }
   return label
 }
 

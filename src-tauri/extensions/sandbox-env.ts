@@ -130,6 +130,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: "sandbox_list",
     label: "沙箱环境清单",
+    promptSnippet: "列出可用的 Nix 声明式沙箱环境",
     description: "列出可用的 Nix 声明式沙箱环境（内容寻址，回滚即重建）",
     parameters: {
       type: "object",
@@ -152,6 +153,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: "sandbox_run",
     label: "沙箱内执行命令",
+    promptSnippet: "在指定 Nix 沙箱环境内执行一条 shell 命令",
     description: "在指定 Nix 沙箱环境内执行一条 shell 命令（环境由 flake 声明，可复现）；须显式传 env_id，无可用环境时拒绝执行",
     parameters: {
       type: "object",

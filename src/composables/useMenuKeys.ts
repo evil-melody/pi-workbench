@@ -1,5 +1,5 @@
 /** 菜单键盘导航：ArrowUp/Down 只移动焦点（跳过禁用项），Home/End 到首尾。
- *  Enter/Space 由原生 button 触发；Esc 的关闭与焦点归还由 useCtxMenu 负责。 */
+ * Enter/Space 由原生 button 触发；Esc 的关闭与焦点归还由 useCtxMenu 负责。 */
 export function onMenuKeydown(e: KeyboardEvent) {
   if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
   const root = e.currentTarget as HTMLElement

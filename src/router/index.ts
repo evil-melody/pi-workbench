@@ -7,7 +7,7 @@ import ProjectWorkspace from '@/views/ProjectWorkspace.vue'
 import LibraryPanel from '@/components/panels/LibraryPanel.vue'
 import CapabilitiesView from '@/views/CapabilitiesView.vue'
 import PluginsView from '@/views/PluginsView.vue'
-import LocalModelsView from '@/views/LocalModelsView.vue'
+import ModelsView from '@/views/ModelsView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 
@@ -48,7 +48,7 @@ const routes = [
     path: '/capabilities',
     name: 'capabilities',
     component: CapabilitiesView,
-    meta: { title: t('专家 · 技能 · 连接器'), icon: 'grid' },
+    meta: { title: t('专家 · 技能 · 连接器 · 插件'), icon: 'grid' },
   },
   {
     path: '/plugins',
@@ -57,11 +57,16 @@ const routes = [
     meta: { title: t('插件'), icon: 'puzzle' },
   },
   {
-    // 本地模型一级入口：引擎探测 / 模型下载 / 接入既有模型体系。
+    // 融合：模型一级页 = 本地引擎（llama 探测/下载）+ 远端服务（Pi 内核/手工卡/服务商目录）。
+    path: '/models',
+    name: 'models',
+    component: ModelsView,
+    meta: { title: t('模型'), icon: 'cpu' },
+  },
+  {
+    // 旧路径兼容入口：外链与收藏不带 query 时落到本地页签。
     path: '/local-models',
-    name: 'local-models',
-    component: LocalModelsView,
-    meta: { title: t('本地模型'), icon: 'cpu' },
+    redirect: '/models',
   },
   {
     path: '/settings',
@@ -78,7 +83,7 @@ const routes = [
   { path: '/agent-ops/skills', redirect: { path: '/capabilities', query: { tab: 'market' } } },
   { path: '/agent-ops/browser', redirect: { path: '/capabilities', query: { tab: 'browser' } } },
   /**
-   * AUDIT-006：catch-all 必须放在最后——vue-router 按序匹配，
+   * catch-all 必须放在最后——vue-router 按序匹配，
    * 提前会把上面的业务路径全吞掉。没有它，未知路径白屏无兜底。
    */
   { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView },

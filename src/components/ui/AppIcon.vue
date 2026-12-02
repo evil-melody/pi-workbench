@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
  * 内联 SVG 图标（Lucide 风格）。
- *
  * 用 currentColor 随主题/父级变色，零依赖，避免图标库版本漂移。
  */
 import { computed } from 'vue'
@@ -45,7 +44,7 @@ const PATHS: Record<string, string> = {
   eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
   external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
   refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15',
-  // 历史回滚（G3 回到此处）：lucide history。
+  // 历史回滚：lucide history。
   history: 'M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8',
   // 发送（提交）：上箭头。上箭头垂直水平对称，天然居中。
   send: 'M12 19V5M5 12l7-7 7 7',
@@ -69,6 +68,8 @@ const PATHS: Record<string, string> = {
   lock: 'M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM7 11V7a5 5 0 0 1 10 0v4',
   'arrow-left': 'M19 12H5M12 19l-7-7 7-7',
   'arrow-right': 'M5 12h14M12 5l7 7-7 7',
+  // 药丸建议尾标：lucide arrow-up-right 原形
+  'arrow-up-right': 'M7 17 17 7M7 7h10v10',
   'chevron-down': 'M6 9l6 6 6-6',
   'chevron-up': 'M18 15l-6-6-6 6',
   'chevron-right': 'M9 18l6-6-6-6',
@@ -104,7 +105,7 @@ const PATHS: Record<string, string> = {
   mic: 'M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8',
   paperclip:
     'M21.44 11.05 12 20.5a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48',
-  // 文件改动（G2 changed-files）：文件轮廓 + 中部两行差异线。
+  // 文件改动：文件轮廓 + 中部两行差异线。
   'file-diff':
     'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h3M12 13v4',
   // 引用（选区「添加到对话」）：双引号块，与附件的 paperclip 区分语义。

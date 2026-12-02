@@ -1,12 +1,10 @@
 import { t } from '@/i18n'
 /**
  * `pi://event` 记录 → 视图行 的归一化。
- *
  * 桥只做「响应 / 事件」二分转发，事件原样透传；内核不同版本的事件命名会变
  * （`turn/start` vs `turn_start` vs `toolCall`）。这里**优先按事件名收敛**，
  * 查不到再**按字段形状推断** —— 内核升级后前端无需改代码，unknown 也保留为
  * `other` 而不是丢掉，便于观察新事件。
- *
  * 纯函数、不依赖 Tauri，可直接单测。
  */
 
@@ -70,11 +68,60 @@ export interface PiEventRow {
   gateId?: string
   confirmed?: boolean
   toolCallId?: string
+  /**
+   * assistant 定稿时的结构化用量（`message_end.message.usage` + 模型身份）。
+   * 轨迹用量图按模型聚合要用它；`payload` 是截断到 6000 字的缩进 JSON，
+   * 长正文消息里 usage 键会被切掉，视图层解析截断串必然丢数据——折算层在
+   * 截断前把这几个数摘出来，消费方只管累加。
+   */
+  usageReport?: UsageReport
+  /**
+   * 团队调度关联（仅工具行）：入参 `team_id` 与返回 `result.details.run_id`。
+   * 与 usageReport 同理由在截断前摘出——`team_replay` 的 content 有 1200 字，
+   * details 排在后面，从 payload 串里解析必然丢。缺任一字段即不写，不猜。
+   */
+  toolTeamId?: string
+  toolRunId?: string
+}
+
+/** 单次模型调用的用量报告（内核 provider 原始数据，不估算）。 */
+export interface UsageReport {
+  provider: string
+  model: string
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  totalTokens: number
+  costTotal: number
+}
+
+/** 从 message_end 记录摘结构化用量；形状不合返回 null（坏行跳过，不猜）。 */
+function usageReportOf(obj: Record<string, unknown>): UsageReport | null {
+  const msg = obj.message
+  if (!msg || typeof msg !== 'object') return null
+  const m = msg as Record<string, unknown>
+  if (m.role !== 'assistant') return null
+  const u = m.usage
+  if (!u || typeof u !== 'object') return null
+  const usage = u as Record<string, unknown>
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  if (typeof usage.totalTokens !== 'number') return null
+  const cost = (usage.cost ?? {}) as Record<string, unknown>
+  return {
+    provider: typeof m.provider === 'string' ? m.provider : 'unknown',
+    model: typeof m.model === 'string' ? m.model : 'unknown',
+    input: num(usage.input),
+    output: num(usage.output),
+    cacheRead: num(usage.cacheRead),
+    cacheWrite: num(usage.cacheWrite),
+    totalTokens: num(usage.totalTokens),
+    costTotal: num(cost.total),
+  }
 }
 
 /**
  * 事件类别的图标与中文标签。
- *
  * 轨迹面板与智能体浏览器共用同一套映射，新增类别时只改这里。
  * 键必须存在于 `AppIcon.vue`，否则图标会渲染成空白。
  */
@@ -158,7 +205,6 @@ const TYPE_KIND: Record<string, PiEventKind> = {
 
 /**
  * 生命周期事件的中文语义（键是 `normType` 归一后的事件名）。
- *
  * 折叠行主文用它，原始事件名退化成一行 mono 小标签——「未识别事件 xxx」
  * 那种主文就是噪声的来源。落空就原样显示事件名，不编语义。
  */
@@ -182,7 +228,6 @@ function lifecycleLabels(): Record<string, string> {
 
 /**
  * 折叠行主文案（渲染层专用，`classifyEvent` 的 `label` 契约不动）。
- *
  * `other` 与 `lifecycle` 显示中文语义 / 事件名，而不是「未识别事件 xxx · N 字段」。
  */
 export function eventDisplayLabel(row: PiEventRow): string {
@@ -327,7 +372,7 @@ function outLines(out: unknown): number {
 }
 
 /**
- * 折叠态主文：`动词 对象 · 量`。§2.A——`工具调用 ×7` 是穿了衣服的进度条。
+ * 折叠态主文：`动词 对象 · 量`——`工具调用 ×7` 是穿了衣服的进度条。
  */
 function toolLabel(name: string | null, args: Record<string, unknown> | null, rec: Record<string, unknown>, lines: number): string {
   const key = name ? normType(name) : ''
@@ -366,7 +411,6 @@ function rawOf(rec: Record<string, unknown>): { payload: string; fieldsCount: nu
 
 /**
  * 把一条 `pi://event` 记录折算为可展示的行。
- *
  * 返回 `null` 表示这条与视图无关（空记录 / 裸过程标量之外的无信息记录），
  * 调用方不应把它塞进事件流。
  */
@@ -397,7 +441,7 @@ function classifyRow(rec: unknown): PiEventRow | null {
     if (named === 'message') {
       const text = firstString(obj, TEXT_KEYS) ?? ''
       // message_update 的增量在 assistantMessageEvent 里，顶层没有 text/delta。
-      // 折算成空 title 的行，在轨迹面板里就是一串「只剩时间」的空行（截图实证）。
+      // 折算成空 title 的行，在轨迹面板里就是一串「只剩时间」的空行。
       if (!text.trim()) return null
       return { kind: 'message', title: titleOfText(text), detail: '', at }
     }
@@ -484,7 +528,6 @@ function envelopeOf(obj: Record<string, unknown>): Partial<PiEventRow> {
 
 /**
  * 视图入口：先按原有语义折算，再补折叠态主文与展开体原文。
- *
  * `kind` / `title` / `detail` / `at` 的含义一律不动（用量面板、智能体浏览器和
  * 单测都吃这四个字段），新字段全部可选，缺省时视图退回 `title`。
  */
@@ -497,6 +540,14 @@ export function classifyEvent(rec: unknown): PiEventRow | null {
   const { payload, fieldsCount } = rawOf(obj)
   const base: PiEventRow = { ...row, type: raw, payload, fieldsCount, ...envelopeOf(obj) }
 
+  // assistant 定稿事件摘出结构化用量：用量图按模型聚合的数据源。
+  // 必须在 payload 截断之前摘——长正文消息的 usage 键会排在后面，被截掉后
+  // 从 JSON 串里再解析必然丢。
+  if (raw && normType(raw) === 'messageend') {
+    const ur = usageReportOf(obj)
+    if (ur) base.usageReport = ur
+  }
+
   if (base.kind === 'tool_call' || base.kind === 'tool_result') {
     const out = OUT_KEYS.map((k) => obj[k]).find((v) => typeof v === 'string' && v.trim())
     base.label = toolLabel(
@@ -506,6 +557,22 @@ export function classifyEvent(rec: unknown): PiEventRow | null {
       outLines(out),
     )
     base.result = base.kind === 'tool_result' ? resultLine(obj) : ''
+    // 团队调度关联：入参 team_id + 返回 result.details.run_id，截断前摘出。
+    const args = firstObject(obj, ARG_KEYS)
+    const teamId = args ? firstString(args, ['team_id']) : null
+    if (teamId) base.toolTeamId = teamId
+    if (base.kind === 'tool_result') {
+      const res = obj.result
+      const det = res && typeof res === 'object' && !Array.isArray(res) ? (res as Record<string, unknown>).details : null
+      const runId = det ? firstString(det as Record<string, unknown>, ['run_id']) : null
+      if (runId) base.toolRunId = runId
+      // 单团队兜底时入参不带 team_id，扩展把实际选中的 id 回写进 details 兜底
+      // （与消息流 piEvents 同口径，两处都摘，互不依赖）。
+      if (!base.toolTeamId && det) {
+        const teamId = firstString(det as Record<string, unknown>, ['team_id'])
+        if (teamId) base.toolTeamId = teamId
+      }
+    }
     return base
   }
 

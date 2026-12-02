@@ -1,11 +1,9 @@
 /*
  * 输入区唯一的外框。
- *
  * 形态对齐 ChatGPT 桌面 / Claude / LibreChat / Open WebUI：
  * 一个圆角容器包住正文与操作，边框只在容器外侧出现一次；
  * 容器内不再有第二个带描边或带底色的控件 —— 模型 / 档位 / 角色 / 专家
  * 都退化成文字 + 图标的轻量触发器，hover 才浮一层底色。
- *
  * 非 scoped：必须命中子组件内部节点（.app-textarea / .app-select .trigger /
  * .ws-trigger / .ep-trigger），否则每个调用方都要再抄一份 :deep 覆写。
  * 所有选择器都限定在 .composer-shell 下，不外溢到别的页面。
@@ -18,7 +16,8 @@
   width: 100%;
   padding: var(--sp-3) var(--sp-3) var(--sp-2);
   border: 1px solid var(--border);
-  border-radius: var(--r-2xl);
+  /* Dojo 输入框是 12px 圆角（.copilotKitInput: 0.75rem）；不是胶囊。 */
+  border-radius: var(--r-lg);
   background: var(--bg-elev);
   box-shadow: var(--sh-card);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -129,27 +128,6 @@
   outline: none;
 }
 
-/* 未配置模型时的入口：同样是轻量文字，提示靠强调色而不是第二条虚线框。 */
-.composer-shell button.ms-setup {
-  height: var(--row-h-mini);
-  min-height: var(--row-h-mini);
-  padding: 0 var(--sp-2);
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-medium);
-}
-
-@media (hover: hover) {
-
-  .composer-shell button.ms-setup:hover {
-    border: 0;
-    background: var(--bg-hover);
-    color: var(--accent);
-  }
-}
-
 /* 未绑目录：用强调色文字提示「先做这件事」，不再在容器里画第二条虚线框。 */
 .composer-shell button.ws-trigger.emphasis,
 .composer-shell button.ws-trigger.emphasis:hover:not(:disabled) {
@@ -157,10 +135,9 @@
   color: var(--accent);
 }
 
-/* 触发器内部：图标弱化，宽度可缩（长模型名 / 长项目名走省略号）。 */
+/* 触发器内部：图标弱化，宽度可缩（长项目名走省略号）。 */
 .composer-shell .app-select,
 .composer-shell .ws-picker,
-.composer-shell .model-switcher,
 .composer-shell .mode-switcher,
 .composer-shell .cpm {
   min-width: 0;
@@ -172,10 +149,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.composer-shell .model-switcher .app-select {
-  max-width: 160px;
 }
 
 .composer-shell .ws-picker {
@@ -224,6 +197,15 @@
   color: var(--bg);
 }
 
+/* 团队后台态：发送钮（插话语义）与停止钮并存。停止缩一号让位发送，
+   负边距收拢两圆钮之间的空隙，动作区不横向膨胀。 */
+.composer-shell .stop.stop-side {
+  width: calc(var(--row-h) - 10px);
+  height: calc(var(--row-h) - 10px);
+  min-height: calc(var(--row-h) - 10px);
+  margin-right: calc(var(--sp-2) * -1);
+}
+
 @media (hover: hover) {
 
   .composer-shell .stop:hover {
@@ -233,7 +215,7 @@
 
 /*
  * 窄宽（≤640）：操作条只留最高优先级入口，单行不换行。
- * 会话态保留 附件 + 模型；落地页保留 工作目录 + 模型。
+ * 会话态保留 附件；落地页保留 工作目录。
  * 档位 / 角色 / 专家 / 状态文字在这个宽度收起，触发器不折到第二排。
  */
 @media (max-width: 640px) {
@@ -245,9 +227,5 @@
 
   .composer-shell-right {
     margin-left: var(--sp-1);
-  }
-
-  .composer-shell .model-switcher .app-select {
-    max-width: 128px;
   }
 }

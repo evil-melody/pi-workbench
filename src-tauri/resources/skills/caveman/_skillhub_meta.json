@@ -1,0 +1,22 @@
+{
+  "name": "caveman",
+  "installedAt": 1783231888148,
+  "source": "marketplace",
+  "version": "1.0.0",
+  "skillId": "skill_2057443403470532608",
+  "examples_zh": [
+    "开启 caveman 模式",
+    "少废话，直接说",
+    "用 caveman 风格回答"
+  ],
+  "examples_en": [
+    "caveman mode",
+    "use caveman",
+    "less tokens"
+  ],
+  "iconSource": "letter:auto",
+  "skillName": "caveman",
+  "description_zh": "超压缩沟通模式：去除废话保留技术精度，节省约 75% token",
+  "description_en": "Ultra-compressed mode: drops filler, keeps full technical accuracy, cuts ~75% tokens",
+  "installedContentHash": "sha256:5cab093cca0c8665d95607e3adeeb200bc13f7d2ab3adf73c5aa641b897fa1ef"
+}

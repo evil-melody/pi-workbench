@@ -1,104 +1,166 @@
-/* B1 硬审批横幅：composer 上方的非模态批准条（token 对齐 src/styles/base.css）。 */
+/*
+ * 审批卡：对齐 ag-ui Dojo 的 ApprovalCard 形态——
+ * 白卡 + 细边框 + 柔和阴影 + 圆角 12/16，详情走等宽块；不再是一条黄色横幅。
+ * 类名 .approval / .approval-btn* 保留，视觉断言与交互锚点不变。
+ */
 .approval {
+  margin: 0 0 var(--sp-3);
+}
+
+.ap-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--sh-card);
+  overflow: hidden;
+}
+
+.ap-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--warn);
-  border-radius: var(--r);
-  background: var(--warn-soft);
-  color: var(--text);
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .approval-icon {
   flex: none;
-  color: var(--warn);
+  color: var(--warn-ink);
+}
+
+.ap-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+
+.ap-method {
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-full);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+
+.ap-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+}
+
+.ap-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+@media (hover: hover) {
+  .ap-nav-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+}
+
+.ap-pos {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .approval-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: var(--sp-4);
 }
 
-.approval-title {
-  margin: 0;
-  font-size: var(--fs-ui);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.approval-msg,
+.ap-empty {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
 }
 
-.approval-msg {
-  margin: 0;
-  font-size: var(--fs-meta);
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ap-empty {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
 }
 
 .approval-meta {
   margin: 0;
-  font-size: var(--fs-micro);
   color: var(--text-faint);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .approval-actions {
-  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border-soft);
 }
 
 .approval-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 10px;
-  border-radius: var(--r-sm);
+  height: var(--row-h);
+  min-height: var(--row-h);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r);
   border: 1px solid var(--border);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 
+/* 批准 = Dojo 的绿色渐变主按钮；拒绝 = 中性次要按钮，两者权重分明。 */
 .approval-btn.approve {
-  border-color: var(--ok);
-  color: var(--ok);
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
-
 @media (hover: hover) {
-
-  .approval-btn.approve:hover {
-    background: var(--ok-soft);
+  .approval-btn.approve:hover { filter: brightness(1.08); }
 }
-}
-
 @media (hover: hover) {
-
-  .approval-btn.reject:hover {
-    background: var(--bg-hover);
+  .approval-btn.reject:hover { background: var(--bg-hover); }
 }
-}
-
 .approval-btn.dismiss {
-  padding: 5px 7px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 var(--sp-1);
+  border: 0;
   color: var(--text-faint);
 }
-
 @media (hover: hover) {
-
-  .approval-btn.dismiss:hover {
-    background: var(--bg-hover);
-}
+  .approval-btn.dismiss:hover { background: var(--bg-hover); color: var(--text); }
 }
 
 /* 进出场：从 composer 侧滑入，不遮挡消息流。 */
@@ -106,7 +168,6 @@
 .approval-slide-leave-active {
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
-
 .approval-slide-enter-from,
 .approval-slide-leave-to {
   opacity: 0;

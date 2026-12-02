@@ -4,7 +4,6 @@ import { ref } from 'vue'
 
 /**
  * worktree 引擎的前端封装：状态总览 + 创建/合并/清理 + 外部 agent 派发。
- *
  * agent 输出走 `wt://agent-output` / `wt://agent-done` 流式事件，按 id 配对。
  * 多个 agent 并行时各自持有独立缓冲，互不串流。
  */

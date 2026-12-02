@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 /**
- * 发布确认弹窗 —— ADR-0017 #5 的「人」这一环。
- *
+ * 发布确认弹窗 —— ADR-0017 的「人」这一环。
  * 这是整条发布链路上唯一会被人类点下去的按钮。它做三件事：
- *   1. 把要发布的内容摊开给看（名称 / 摘要 / 草稿修订 / 有效期）；
- *   2. 把后端铸好的 challenge 换成一次性 proof —— 这一步只在点击「我确认发布」时发生；
- *   3. 由父组件拿 proof 去调 expert_publish，后端会重新比对摘要。
- *
+ * 1. 把要发布的内容摊开给看（名称 / 摘要 / 草稿修订 / 有效期）；
+ * 2. 把后端铸好的 challenge 换成一次性 proof —— 这一步只在点击「我确认发布」时发生；
+ * 3. 由父组件拿 proof 去调 expert_publish，后端会重新比对摘要。
  * 所以：关掉弹窗、内容改一个字、超过 5 分钟，proof 都会作废，发布必定失败。
- *
- * AUDIT-022：原第 4 种手搓弹层（pc-backdrop/pc-panel）收敛到 UI Kit AppModal，
+ * 原第 4 种手搓弹层（pc-backdrop/pc-panel）收敛到 UI Kit AppModal，
  * 焦点陷阱 / Esc 全局关闭 / 打开即聚焦由 AppModal 统一提供。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="240" viewBox="0 0 1200 240" role="img" aria-labelledby="wf-title wf-desc">
+  <title id="wf-title">Pi Workbench 工作流</title>
+  <desc id="wf-desc">一句话下达任务，Pi 内核 RPC 流式执行；专家与团队按需挂载调度，记忆与技能沉淀复用，主动任务定时巡检，结论写入收件箱。</desc>
+
+  <rect width="1200" height="240" rx="24" fill="#121212"/>
+  <rect x="0.5" y="0.5" width="1199" height="239" rx="23.5" fill="none" stroke="#2E2E3A"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif">
+    <!-- 阶段卡片 -->
+    <g>
+      <rect x="56" y="56" width="240" height="104" rx="14" fill="#1C1C24" stroke="#2E2E3A"/>
+      <circle cx="88" cy="88" r="14" fill="rgba(133,224,206,0.16)"/>
+      <text x="88" y="94" text-anchor="middle" font-size="16" font-weight="700" fill="#85E0CE">1</text>
+      <text x="112" y="94" font-size="21" font-weight="600" fill="#ECEAF2">下达任务</text>
+      <text x="80" y="126" font-size="18" fill="#A8A6B8">一句话 · 附文件/引用</text>
+    </g>
+    <path d="M296 108 h36" stroke="#3A3A48" stroke-width="2"/>
+    <path d="M326 102 l10 6 -10 6" fill="none" stroke="#85E0CE" stroke-width="2"/>
+
+    <g>
+      <rect x="336" y="56" width="240" height="104" rx="14" fill="#1C1C24" stroke="#2E2E3A"/>
+      <circle cx="368" cy="88" r="14" fill="rgba(157,184,255,0.16)"/>
+      <text x="368" y="94" text-anchor="middle" font-size="16" font-weight="700" fill="#9DB8FF">2</text>
+      <text x="392" y="94" font-size="21" font-weight="600" fill="#ECEAF2">Pi 内核执行</text>
+      <text x="360" y="126" font-size="18" fill="#A8A6B8">RPC 流式 · 工具审批</text>
+    </g>
+    <path d="M576 108 h36" stroke="#3A3A48" stroke-width="2"/>
+    <path d="M606 102 l10 6 -10 6" fill="none" stroke="#85E0CE" stroke-width="2"/>
+
+    <g>
+      <rect x="616" y="56" width="240" height="104" rx="14" fill="#1C1C24" stroke="#2E2E3A"/>
+      <circle cx="648" cy="88" r="14" fill="rgba(255,184,77,0.16)"/>
+      <text x="648" y="94" text-anchor="middle" font-size="16" font-weight="700" fill="#FFB84D">3</text>
+      <text x="672" y="94" font-size="21" font-weight="600" fill="#ECEAF2">团队调度</text>
+      <text x="640" y="126" font-size="18" fill="#A8A6B8">拆解 · 成员子进程 · 账本</text>
+    </g>
+    <path d="M856 108 h36" stroke="#3A3A48" stroke-width="2"/>
+    <path d="M886 102 l10 6 -10 6" fill="none" stroke="#85E0CE" stroke-width="2"/>
+
+    <g>
+      <rect x="896" y="56" width="240" height="104" rx="14" fill="#1C1C24" stroke="#2E2E3A"/>
+      <circle cx="928" cy="88" r="14" fill="rgba(61,217,108,0.16)"/>
+      <text x="928" y="94" text-anchor="middle" font-size="16" font-weight="700" fill="#3DD96C">4</text>
+      <text x="952" y="94" font-size="21" font-weight="600" fill="#ECEAF2">沉淀与回访</text>
+      <text x="920" y="126" font-size="18" fill="#A8A6B8">记忆 · 技能 · 收件箱</text>
+    </g>
+
+    <!-- 底部注解带 -->
+    <g font-size="15" fill="#7A7888">
+      <text x="56" y="196">同一份磁盘状态（.pi/&lt;kind&gt;/）：人面面板与 Pi 工具面读写同源，模型可调 = 人可管。</text>
+      <text x="56" y="220">全程本机：桥侧只透传事件不合成；扩展 13 个按 pi-manifest.json 清单激活，越权命令进审计日志。</text>
+    </g>
+  </g>
+</svg>

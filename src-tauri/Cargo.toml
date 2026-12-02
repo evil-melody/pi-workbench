@@ -46,3 +46,7 @@ arrow-array = "55"
 arrow-schema = "55"
 # 检索结果流（SendableRecordBatchStream）消费需 StreamExt。
 futures = "0.3"
+# macOS 原生：强制系统滚动条为 overlay 模式（legacy 常显下 WKWebView 无视一切滚动条 CSS）。
+# 版本对齐 Cargo.lock 既有解析（0.3.2），只开四个 feature，最小编译面。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSUserDefaults", "NSString", "NSObject"] }

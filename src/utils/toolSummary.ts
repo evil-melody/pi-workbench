@@ -1,14 +1,12 @@
 import { t } from '@/i18n'
 /**
  * 工具调用行的语义摘要（1:1 对齐 WorkDSH `@deepseek-ai/dsh-client-ui-tool`）。
- *
  * 实证来源：/tmp/dsh-ui/deepseek-ai-dsh-client-ui-tool-0.0.1-rc.1/package/lib/client.js
  * 的 `TOOL_VARIANTS` / `TOOL_TITLES` / `VARIANT_TITLES` / `SUMMARY_KEYS` /
  * `relativizeToCwd` / `deriveSummary` / `toolRowModel`。dsh 折叠行显示的是
  * 「标题 · 摘要」而不是参数 JSON，摘要按工具变体取指定字段、只取首行、
  * 工作区内的绝对路径削成相对路径。这里逐条照搬，字段名与顺序保持一致，
  * 便于将来对拍 dsh 升级。
- *
  * dsh 里**没有**「连续多个工具调用分组折叠」这一层：`ToolCallTree` 只在
  * 父子调用（`block.subCalls`）之间缩进嵌套，同级调用各占一行。所以这里
  * 同样不做分组，避免造出目标产品没有的结构。
@@ -85,7 +83,6 @@ export function classifyTool(toolName: string): string {
 
 /**
  * 把工作区内的绝对路径削成相对路径（仅展示用）。
- *
  * 只处理「整串以 root + 分隔符开头」的情况——dsh 就是这么做的，所以
  * `ls -la /abs/path` 这类命令串保持原样，只有路径摘要会被缩短。
  */
@@ -102,10 +99,21 @@ export function firstLine(text: string): string {
 }
 
 /**
+ * 末行（dsh `ReasoningRow` 的 `latestLine`）：思考是流式追加的，
+ * 最后一行才是当前正在想的东西，首行早就看完了。
+ * MessageList 的 Think 折叠行与 ChatView 的步骤聚合行共用同一口径。
+ */
+export function latestLine(text?: string): string {
+  if (!text) return ''
+  const s = text.replace(/\s+$/, '')
+  const i = s.lastIndexOf('\n')
+  return i >= 0 ? s.slice(i + 1).trim() : s
+}
+
+/**
  * 工具行的运行状态（dsh `toolRowModel` 的 `state`）。
- *
  * dsh 原式：`!done ? 'running' : error.code === 'interrupted' ? 'stopped'
- * : isError ? 'error' : 'ok'`。Pi 内核的 `tool_execution_end` 只有 `isError`、
+ * isError ? 'error' : 'ok'`。Pi 内核的 `tool_execution_end` 只有 `isError`、
  * 没有 `error.code`，因此 `stopped` 这一档没有数据源，只做三态：
  * 有错误 → error；有结果 → ok；都没有 → 本轮还在流式就是 running，
  * 否则按已落定处理（回放里缺 result 的旧 chip 不该永远扫光）。
@@ -132,7 +140,6 @@ export interface ClippedText {
 
 /**
  * 按行截断长输出（对齐 dsh 的 maxLines + `terminal.expandRest`「展开剩余 N 行」）。
- *
  * dsh 只在非 terminal 类块截到 8 行；Pi 侧不区分工具，统一 8 行起步，
  * 因为展开体本身 260px 限高，一次摊几百行只是把滚动条推给用户。
  */
@@ -183,7 +190,6 @@ export interface ToolRowSummary {
 
 /**
  * 一条工具调用的折叠行显示内容。
- *
  * `tool` 为空（名字还没回填）时只给中性标题，不编造摘要。
  * 未知工具走 dsh 的 `others` 规则：标题 `Tool call`，摘要前缀原始工具名。
  */
@@ -229,7 +235,6 @@ const COMMAND_KEYS = ['command', 'cmd', 'script']
 
 /**
  * 已知工具的参数结构化（P0-3a）。
- *
  * `formatToolBody` 的 JSON dump 是展开体里最大的噪声：bash 的 `{"command":"ls -la"}`
  * 该直接显示成命令原文，edit/write 该是「路径一行 + 内容块」。取不到已知字段
  * 才回落 JSON——未知形状编造语义比多打几个花括号更糟。
@@ -268,7 +273,6 @@ export interface ExitSplit {
 
 /**
  * 把退出码从输出末尾摘出来。
- *
  * 首写法是内核 0.87.x 的实证原文（`chunk-OJP47DM6.js`：非零退出时追加
  * `\n\nCommand exited with code ${exitCode}`，取消时是 `(command cancelled)`），
  * 其余写法兜住 CLI / 旧版本的常见收尾；匹配不上就整段当正文，宁可少格式。
@@ -278,7 +282,7 @@ export interface ExitSplit {
 export function splitExitCode(text: string): ExitSplit {
   if (!text) return { body: '', exit: '' }
   const m = text.match(
-    /(?:^|\n)\s*((?:command\s+)?exited with code\s*-?\d+|command\s+failed\s+with\s+exit\s+code\s*-?\d+|exit\s+code\s*:?\s*-?\d+|status:\s*exit\s*\d+)\s*$/i,
+    /(?:^|\n)\s*((?:command\s+)?exited with code\s*-?\d+|command\s+failed\s+with\s+exit\s+code\s*-?\d+|exit\s+code\s*:\s*-?\d+|status:\s*exit\s*\d+)\s*$/i,
   )
   if (!m) return { body: text, exit: '' }
   return { body: text.slice(0, m.index).replace(/\n+$/, ''), exit: m[1].trim() }

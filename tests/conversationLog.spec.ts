@@ -8,7 +8,8 @@ import type { ConvMessage } from '@/composables/useConversationIO'
  * 形状：`头行 / 空行 / 每条（角色行 + 缩进正文 + 工具/附件行 + 空行）`，末尾单换行。
  */
 
-const NOW = new Date(2026, 10, 23, 14, 30).getTime()
+const today = new Date()
+const NOW = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 14, 30).getTime()
 
 describe('formatConversationLog · 可读转写', () => {
   it('头行带条数元信息，正文按顺序逐条', () => {
@@ -29,7 +30,7 @@ describe('formatConversationLog · 可读转写', () => {
   })
 
   it('有 at 的角色行带时刻（同日 HH:mm）', () => {
-    const at = new Date(2026, 10, 23, 9, 5).getTime()
+    const at = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9, 5).getTime()
     const out = formatConversationLog([{ id: 'u1', role: 'user', text: 'hi', at }], NOW)
     expect(out.split('\n')[2]).toBe('我 · 09:05')
   })

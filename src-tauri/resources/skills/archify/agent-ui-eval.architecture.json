@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "智能体管理 UI 架构改进方案",
+    "subtitle": "Agent Management + Swarm Management + Workbench 三大模块重构路线",
+    "output": "agent-ui-improve.html"
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 6,
+    "origin": [40, 60],
+    "gapX": 36,
+    "gapY": 48,
+    "cellW": 140,
+    "cellH": 64
+  },
+  "components": [
+    { "id": "agent-list", "type": "frontend", "label": "智能体列表", "sublabel": "统计卡片 · 排序 · 标签 · 批量操作", "row": 0, "col": 0, "size": [120, 56] },
+    { "id": "agent-detail", "type": "frontend", "label": "智能体详情", "sublabel": "版本对比 · 监控 · 运行时 · 会话", "row": 0, "col": 1, "size": [120, 56] },
+    { "id": "governance", "type": "backend", "label": "治理面板", "sublabel": "模板市场 · 工具 · 权限预检", "row": 0, "col": 2, "size": [120, 56] },
+    { "id": "ws-list", "type": "cloud", "label": "群组列表", "sublabel": "统计看板 · 拓扑 · 健康检查", "row": 0, "col": 3, "size": [120, 56] },
+    { "id": "ws-detail", "type": "cloud", "label": "群组详情", "sublabel": "成员 · 授权 · 操作 · 配额", "row": 0, "col": 4, "size": [120, 56] },
+    { "id": "workbench", "type": "messagebus", "label": "运行工作台", "sublabel": "实时会话 · 指标 · 日志流", "row": 0, "col": 5, "size": [120, 56] },
+    { "id": "search-filter", "type": "external", "label": "搜索筛选", "sublabel": "复合条件 · 收藏 · 对比", "row": 2, "col": 0, "size": [120, 56] },
+    { "id": "tags", "type": "external", "label": "标签系统", "sublabel": "CRUD · 颜色 · 按标签筛选", "row": 2, "col": 1, "size": [120, 56] },
+    { "id": "version-diff", "type": "database", "label": "版本管理", "sublabel": "差异对比 · 回滚 · 发布审批", "row": 2, "col": 2, "size": [120, 56] },
+    { "id": "topology", "type": "database", "label": "拓扑视图", "sublabel": "群组关系图 · 授权链路", "row": 2, "col": 3, "size": [120, 56] },
+    { "id": "monitor", "type": "database", "label": "实时监控", "sublabel": "执行流追踪 · 指标面板", "row": 2, "col": 4, "size": [120, 56] },
+    { "id": "history", "type": "database", "label": "审计日志", "sublabel": "操作历史 · 调用追踪", "row": 2, "col": 5, "size": [120, 56] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Agent 管理（现有+增强）", "wraps": ["agent-list", "agent-detail", "governance", "search-filter", "tags", "version-diff"] },
+    { "kind": "security-group", "label": "蜂群管理（现有+增强）", "wraps": ["ws-list", "ws-detail", "topology"] },
+    { "kind": "region", "label": "运行监控（大幅改造）", "wraps": ["workbench", "monitor", "history"] }
+  ],
+  "connections": [
+    { "from": "agent-list", "to": "agent-detail", "label": "→ 详情", "variant": "emphasis", "labelDy": -24 },
+    { "from": "agent-detail", "to": "governance", "label": "治理", "labelDy": -24 },
+    { "from": "ws-list", "to": "ws-detail", "label": "→ 详情", "variant": "emphasis", "labelDy": -24 },
+    { "from": "ws-detail", "to": "topology", "label": "拓扑", "labelDy": -24 },
+    { "from": "workbench", "to": "monitor", "label": "监控数据", "variant": "emphasis", "labelDy": -24 },
+    { "from": "monitor", "to": "history", "label": "审计", "labelDy": -24 },
+    { "from": "agent-list", "to": "search-filter", "label": "筛选", "route": "orthogonal-v" },
+    { "from": "agent-list", "to": "tags", "label": "标注", "route": "orthogonal-v" }
+  ],
+  "cards": [
+    { "dot": "amber", "title": "业界参考", "items": [
+      "LangGraph Studio: 图可视化 + 实时调试 + 状态检查",
+      "AutoGen Studio: 多智能体对话 + 角色配置 + 技能管理",
+      "Dify: 可视化编排 + 工具绑定 + 知识库集成",
+      "CrewAI: Agent 角色配置 + 任务分配 + 团队组合"
+    ]},
+    { "dot": "cyan", "title": "Agent 管理改进", "items": [
+      "统计卡片: 总数 / 活跃 / 错误率 / 调用量",
+      "批量操作: 批量归档 / 激活 / 导出 / 标签",
+      "标签系统: CRUD + 颜色 + 按标签筛选/分组",
+      "版本管理: Git-style 差异对比 + 回滚 + 发布审批",
+      "排序/筛选: 复合条件 + 快速筛选保存"
+    ]},
+    { "dot": "emerald", "title": "蜂群管理改进", "items": [
+      "统计看板: 各群组的 Agent 数 / 运行状态 / 资源用量",
+      "拓扑视图: 群组间授权关系图 + 跨群组调用链",
+      "群组详情: 成员列表 + 配置 + 配额限制 + 操作日志",
+      "健康检查: 群组级存活探测 + 异常告警"
+    ]},
+    { "dot": "violet", "title": "运行监控改进", "items": [
+      "实时工作台: 真实运行会话列表 + 状态管理",
+      "执行流追踪: Agent 调用链可视化 + 延迟/Token 用量",
+      "指标面板: 成功率 / 延迟 P50/P99 / Token 消耗趋势",
+      "审计日志: 操作历史 + 调用追踪 + 导出"
+    ]}
+  ]
+}

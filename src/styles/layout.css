@@ -11,8 +11,9 @@
   flex-direction: column;
 }
 
-/* 拖拽带占顶部 28px，页面容器吃掉剩余高度。各页根元素的 height:100%
-   相对本容器（已扣除拖拽带），不会溢出。 */
+/* 拖拽带不再占文档流高度——页面容器吃满整栏，
+   mac-overlay 带内拖窗走 useTopDragZone 命中式。各页根元素 height:100%
+   相对本容器，不会溢出。 */
 .app-page {
   flex: 1;
   min-height: 0;

@@ -119,6 +119,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'safe_shell',
     label: '受控 shell 执行',
+    promptSnippet: '经黑名单与软闸门校验后执行 shell 命令（灾难命令拦截）',
     description:
       '在宿主执行 shell 命令，但先经过危险命令黑名单与风险命令软闸门。灾难命令（rm -rf、git push --force、curl|sh 等）会被拦截；sudo/git reset --hard/rm 等风险命令需 confirm:true 才放行。',
     parameters: {

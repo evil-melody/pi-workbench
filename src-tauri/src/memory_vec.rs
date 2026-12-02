@@ -14,8 +14,10 @@
 //!   不阻塞词面主路径）；`memory_vec_reindex` 全量重建。
 //! - 检索：`memory_vec_search` 命令（前端/命令层消费）。
 //!
-//! 已知边界：agent 的 `memory_recall` 工具在 Pi 进程内，够不到 Rust 侧
-//! LanceDB，仍是词面召回；向量结果供外壳层消费（见 gap md 7.3）。
+//! 扩展可读面（S2 融合召回）：Pi 扩展进程够不到 Tauri IPC，所以每次成功写入
+//! 同步追加派生缓存 `<config>/.pi/memory/vectors.jsonl`（一行一条，同 id 后者胜），
+//! 并把 embedding 网关落 `vec-gateway.json`——扩展据此 fetch 本机服务做余弦 +
+//! RRF 融合。缓存只增不减的清理点是 `memory_vec_reindex`（快照重写顺手去孤行）。
 
 // lancedb 0.21 只 re-export arrow_schema；array 类型走直接依赖 arrow-array（55.x 对齐）。
 use arrow_array::{
@@ -76,12 +78,78 @@ impl EmbedConfig {
     }
 }
 
+/// 余弦相似度（零向量防护 0）；consolidation 聚类与扩展融合共用同一数学。
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for i in 0..n {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+    }
+    let denom = na.sqrt() * nb.sqrt();
+    if denom > 0.0 { dot / denom } else { 0.0 }
+}
+
+/// 读派生缓存（同 id 后者胜）：consolidation 聚类的向量来源。
+/// 缓存空 = 从未向量化过 → 调用方必须 fail-closed 跳过合并。
+pub fn bridge_rows(app: &AppHandle) -> Vec<(String, Vec<f32>)> {
+    let Some(dir) = bridge_dir(app) else { return vec![] };
+    let Ok(text) = std::fs::read_to_string(dir.join("vectors.jsonl")) else {
+        return vec![];
+    };
+    let mut by_id: std::collections::HashMap<String, Vec<f32>> = Default::default();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let Some(id) = v.get("id").and_then(|x| x.as_str()) else { continue };
+        let Some(arr) = v.get("vector").and_then(|x| x.as_array()) else { continue };
+        let vec: Vec<f32> = arr.iter().filter_map(|f| f.as_f64().map(|f| f as f32)).collect();
+        if !vec.is_empty() {
+            by_id.insert(id.to_string(), vec);
+        }
+    }
+    by_id.into_iter().collect()
+}
+
 /// 记忆向量库目录：`<app_config_dir>/memory_vec`。
 fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
         .map(|d| d.join("memory_vec"))
         .map_err(|e| format!("取配置目录失败: {e}"))
+}
+
+/// 扩展可读面目录：`<app_config_dir>/.pi/memory`（与 memory.jsonl 同根）。
+fn bridge_dir(app: &AppHandle) -> Option<PathBuf> {
+    crate::agent_ops::agent_ops_root(app).map(|r| r.join("memory"))
+}
+
+/// 派生缓存一行：id + 向量（扩展侧余弦融合的原料）。
+fn cache_line(id: &str, vec: &[f32]) -> String {
+    json!({ "id": id, "vector": vec }).to_string()
+}
+
+/// 追加一条向量到派生缓存（同 id 后者胜，读侧按行序覆盖）。
+pub fn bridge_append(app: &AppHandle, id: &str, vec: &[f32]) {
+    let Some(dir) = bridge_dir(app) else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(dir.join("vectors.jsonl"))
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{}", cache_line(id, vec));
+    }
+}
+
+/// embedding 网关写盘：扩展够不到 app_config_dir 下的 memory_vec.json，
+/// 每次成功写入后把生效配置快照到缓存旁边，模型换了对齐自动跟上。
+pub fn bridge_write_gateway(app: &AppHandle, cfg: &EmbedConfig) {
+    let Some(dir) = bridge_dir(app) else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let body = json!({ "baseUrl": cfg.base_url, "model": cfg.model });
+    let _ = std::fs::write(dir.join("vec-gateway.json"), body.to_string());
 }
 
 async fn open_db(app: &AppHandle) -> Result<lancedb::Connection, String> {
@@ -219,6 +287,65 @@ fn batch_for(id: &str, text: &str, tags: &str, ts: i64, vec: &[f32]) -> RecordBa
         ],
     )
     .expect("向量批构造失败")
+}
+
+/// 贪心聚类：一条未归簇条目与某簇代表余弦 ≥ 阈值即入簇，否则自成一簇。
+/// 返回 (代表id, 成员ids)——代表取簇内最新 ts。纯函数，便于单测。
+pub fn cluster_by_cosine(items: &[(String, i64, Vec<f32>)], threshold: f32) -> Vec<(String, Vec<String>)> {
+    // reps[i] = (代表id, 代表ts, 代表向量, 成员ids)；代表向量随簇更新（取簇心近似：直接用新代表替换）。
+    let mut reps: Vec<(String, i64, Vec<f32>, Vec<String>)> = Vec::new();
+    for (id, ts, vec) in items {
+        let mut best: Option<usize> = None;
+        let mut best_sim = threshold;
+        for (i, (_, _, rvec, _)) in reps.iter().enumerate() {
+            let sim = cosine(vec, rvec);
+            if sim >= best_sim {
+                best = Some(i);
+                best_sim = sim;
+            }
+        }
+        match best {
+            Some(i) => {
+                reps[i].3.push(id.clone());
+                // 簇代表取最新：胜出文本保留最近写入的版本。
+                if *ts > reps[i].1 {
+                    let members = std::mem::take(&mut reps[i].3);
+                    reps[i] = (id.clone(), *ts, vec.clone(), members);
+                }
+            }
+            None => reps.push((id.clone(), *ts, vec.clone(), vec![id.clone()])),
+        }
+    }
+    reps.into_iter().map(|(rid, _, _, members)| (rid, members)).collect()
+}
+
+/// consolidation 一轮：对有效条目聚类，多成员簇里除代表外全部打
+/// `merged:into` 软删。缓存无行 = 从未向量化 → fail-closed 返回 0。
+pub fn consolidate_once(app: &AppHandle, threshold: f32, now: u64) -> usize {
+    let rows = bridge_rows(app);
+    if rows.is_empty() {
+        return 0;
+    }
+    let vec_of: std::collections::HashMap<&str, &Vec<f32>> =
+        rows.iter().map(|(id, v)| (id.as_str(), v)).collect();
+    // 只聚类「有向量且仍有效」的条目；按 ts 降序喂入，代表天然最新。
+    let mut items: Vec<(String, i64, Vec<f32>)> = crate::memory_store::active(app)
+        .into_iter()
+        .filter_map(|e| vec_of.get(e.id.as_str()).map(|v| (e.id, e.ts, (*v).clone())))
+        .collect();
+    items.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut merged = 0usize;
+    for (rep, members) in cluster_by_cosine(&items, threshold) {
+        for id in members {
+            if id == rep {
+                continue;
+            }
+            if crate::memory_store::mark_merged(app, &id, &rep, now).is_ok() {
+                merged += 1;
+            }
+        }
+    }
+    merged
 }
 
 /// 写入/更新一条向量（同 id 先删后写，幂等）。表不存在时由 batch 推断
@@ -363,6 +490,8 @@ pub async fn reindex(app: &AppHandle) -> Result<Value, String> {
     let mut indexed = 0usize;
     let mut skipped = 0usize;
     let mut errors: Vec<String> = Vec::new();
+    // 缓存按快照重写：全量成功行收集后一次落盘，顺手清掉历史孤行。
+    let mut cache_rows: Vec<String> = Vec::new();
     for e in entries {
         let entry_text = e.text.clone();
         let ts = e.ts;
@@ -374,6 +503,7 @@ pub async fn reindex(app: &AppHandle) -> Result<Value, String> {
                     errors.push(e);
                 } else {
                     indexed += 1;
+                    cache_rows.push(cache_line(&id, &vec));
                 }
             }
             Err(e) => {
@@ -383,6 +513,15 @@ pub async fn reindex(app: &AppHandle) -> Result<Value, String> {
                 }
             }
         }
+    }
+    if let Some(dir) = bridge_dir(app) {
+        let _ = std::fs::create_dir_all(&dir);
+        let mut body = cache_rows.join("\n");
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        let _ = std::fs::write(dir.join("vectors.jsonl"), body);
+        bridge_write_gateway(app, &cfg);
     }
     Ok(json!({ "indexed": indexed, "skipped": skipped, "errors": errors }))
 }
@@ -436,6 +575,7 @@ pub async fn memory_vec_reindex(app: AppHandle) -> Result<Value, String> {
 }
 
 /// `agent_memory_store` 落盘后的向量化钩子：fire-and-forget，失败仅记日志。
+/// 成功写 LanceDB 后同步落派生缓存 + 网关快照（扩展融合召回的原料）。
 pub fn spawn_upsert(app: &AppHandle, ts: i64, text: String, tags: Vec<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -446,6 +586,9 @@ pub fn spawn_upsert(app: &AppHandle, ts: i64, text: String, tags: Vec<String>) {
                 let id = entry_id(ts, &text);
                 if let Err(e) = upsert_vector(&app, &id, &text, &tags_str, ts, &vec).await {
                     eprintln!("[memory_vec] upsert 失败: {e}");
+                } else {
+                    bridge_append(&app, &id, &vec);
+                    bridge_write_gateway(&app, &cfg);
                 }
             }
             Err(e) => eprintln!("[memory_vec] embed 失败（词面主路径不受影响）: {e}"),
@@ -456,6 +599,50 @@ pub fn spawn_upsert(app: &AppHandle, ts: i64, text: String, tags: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_line_shape_matches_extension_reader() {
+        // 扩展侧 loadVectorCache 只认 id:string + vector:number[]；形状漂移 = 语义通道静默失明。
+        let line = cache_line("17-abcdef01", &[0.25, -0.5, 1.0]);
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["id"], "17-abcdef01");
+        assert_eq!(v["vector"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn cluster_groups_near_duplicates_and_keeps_latest_as_rep() {
+        // 三条同义（余弦≈1）+ 一条无关：同义簇代表必须取最新 ts 的那条。
+        let items = vec![
+            ("old".to_string(), 100i64, vec![1.0f32, 0.0]),
+            ("mid".to_string(), 200, vec![0.99, 0.01]),
+            ("new".to_string(), 300, vec![0.98, 0.02]),
+            ("other".to_string(), 400, vec![0.0, 1.0]),
+        ];
+        let clusters = cluster_by_cosine(&items, 0.9);
+        assert_eq!(clusters.len(), 2);
+        let (rep, members) = &clusters[0];
+        assert_eq!(rep, "new", "簇内最新条目应为代表");
+        assert_eq!(members.len(), 3);
+        assert_eq!(clusters[1], ("other".to_string(), vec!["other".to_string()]));
+    }
+
+    #[test]
+    fn cluster_threshold_separates_weak_similarity() {
+        // 余弦 0.8 在 0.9 阈值下不成簇——误并比不并贵（fail-closed 取向）。
+        let items = vec![
+            ("a".to_string(), 1i64, vec![1.0f32, 0.0]),
+            ("b".to_string(), 2, vec![0.8, 0.6]),
+        ];
+        let clusters = cluster_by_cosine(&items, 0.9);
+        assert_eq!(clusters.len(), 2, "弱相似不得并簇");
+    }
+
+    #[test]
+    fn cosine_matches_extension_math() {
+        assert!((cosine(&[1.0, 0.0], &[1.0, 0.0]) - 1.0).abs() < 1e-6);
+        assert!(cosine(&[1.0, 0.0], &[0.0, 1.0]).abs() < 1e-6);
+        assert_eq!(cosine(&[0.0, 0.0], &[1.0, 0.0]), 0.0, "零向量防护");
+    }
 
     #[test]
     fn entry_id_is_stable_and_distinct() {

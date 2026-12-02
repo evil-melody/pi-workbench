@@ -38,6 +38,9 @@ fn team_run_log(root: &Path, id: &str) -> PathBuf {
 fn team_cancel_path(root: &Path, id: &str) -> PathBuf {
     root.join("teams").join(format!("{id}.cancel"))
 }
+fn team_steer_path(root: &Path, id: &str) -> PathBuf {
+    root.join("teams").join(format!("{id}.steer"))
+}
 
 /// 团队目录下的人工关卡文件：`<id>.gate.<key>.json`（待放行）与
 /// `<id>.gate.<key>.decision.json`（放行决定）。
@@ -181,8 +184,9 @@ fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 /// 日志里尚未收口的运行：没有 run_end / plan-only，且最后一条事件仍在超时窗口内。
-/// 成员单次最长 90s，窗口取 120s，既不会把崩溃后的僵死记录永久当成「运行中」，
-/// 也不会在成员长时间跑动时误报「已结束」。
+/// 成员进程期间扩展每 45s 落一行 heartbeat（#79），窗口取 120s ≈ 两拍半，
+/// 既不会把崩溃后的僵死记录永久当成「运行中」，
+/// 也不会在成员长时间跑动（ReAct 循环合法长跑）时误报「已结束」。
 fn open_run(log: &Path) -> Option<(String, u64)> {
     let text = std::fs::read_to_string(log).ok()?;
     let now = now_ms();
@@ -491,6 +495,52 @@ pub fn agent_team_cancel(
     std::fs::write(team_cancel_path(&root, &id), payload.to_string())
         .map_err(|e| e.to_string())?;
     Ok(json!({ "run_id": open_id, "at": at }))
+}
+
+/// 请求给进行中的运行插一句话（方向修正）：追加到 `<id>.steer`（带 runId）。
+///
+/// 成员是 one-shot 子进程（提示词一次写完 stdin 即关），跑动中无法中途注入——
+/// 真正生效由 Pi extension 在**成员边界**做：下一个成员开工前、牵头汇总前，
+/// 把这批待注入的话拼进该成员的提示词并落 `steer` 事件行进日志。
+/// 因此这里的语义是「排队等下一个接缝」，不是「立刻打断当前成员」。
+/// 追加而非覆盖：用户连发多条修正都要生效，顺序即优先级。
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn agent_team_steer(
+    app: tauri::AppHandle,
+    team_id: String,
+    run_id: Option<String>,
+    text: String,
+) -> Result<Value, String> {
+    let root = agent_ops_root(&app).ok_or_else(|| "取配置目录失败".to_string())?;
+    let id = safe_team_id(&team_id)?;
+    let log = team_run_log(&root, &id);
+    let Some((open_id, _)) = open_run(&log) else {
+        return Err("该团队当前没有进行中的运行".into());
+    };
+    if let Some(want) = run_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if want != open_id {
+            return Err("该运行已结束，无法插话".into());
+        }
+    }
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("插话内容为空".into());
+    }
+    let dir = root.join("teams");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let at = now_ms();
+    let payload = json!({ "runId": open_id, "text": text, "at": at });
+    let mut line = payload.to_string();
+    line.push('\n');
+    // 追加写：一次点击一行，扩展按行 drain 后清空文件。
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(team_steer_path(&root, &id))
+        .map_err(|e| e.to_string())?;
+    f.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(json!({ "run_id": open_id, "queued": 1, "at": at }))
 }
 
 /// 待放行的人工关卡列表：扫团队目录里的 `<id>.gate.*.json`。

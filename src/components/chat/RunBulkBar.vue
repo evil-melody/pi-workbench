@@ -8,7 +8,6 @@ import AppButton from '@/components/ui/AppButton.vue'
 /**
  * 运行记录批量操作栏（菜单「批量操作」进入多选态后出现在列表底部）：
  * 全选（公共 AppCheckbox）+ 已选计数 + 置顶 / 归档 / 删除 / 取消。
- *
  * 只发意图不落地写操作——父组件 RunHistory 逐个 invoke run_meta_update。
  */
 const props = withDefaults(

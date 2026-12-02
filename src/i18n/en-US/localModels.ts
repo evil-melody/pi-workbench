@@ -3,6 +3,14 @@
  */
 export const localModels: Record<string, string> = {
   '本地模型': 'Local models',
+  // 融合：模型一级页与远端配置面板的新文案。
+  // 注意：'模型' 一词的译文在 chat.ts（页面标题与字段标签共用同一 key，取单数 Model），
+  // 这里不再重复声明，避免 spread 顺序盖过去造成双源。
+  '本地引擎': 'Local engine',
+  '远端服务': 'Remote services',
+  '模型形态': 'Model shapes',
+  '在这里配置引擎和模型：对话不再挂模型菜单，默认模型就是本页的第一枚启用模型。':
+    'Configure engines and models here. The chat composer no longer carries a model menu; the default model is the first enabled one on this page.',
   '接管本机已有的 llama.cpp 引擎，不随应用打包；模型与日志统一放在应用数据目录。':
     'Uses the llama.cpp engine already installed on this machine. Nothing is bundled. Models and logs live under the app data directory.',
   '重新探测': 'Probe again',
@@ -58,17 +66,22 @@ export const localModels: Record<string, string> = {
     'Below 12k context the Pi system prompt exceeds the window and the first request fails; keep 16k or higher.',
   '内核当前未运行，配置已写入；下次发送会自动用新模型启动。':
     'The kernel is not running. The configuration is saved; the next message starts it with the new model.',
-  '重启失败：{message}': 'Restart failed: {message}',
-  '读取失败：{message}': 'Failed to load: {message}',
+  '读取引擎探测': 'Engine probe',
+  '读取已安装模型': 'Installed model list',
+  '启动本地模型': 'Local model start',
+  '停止本地引擎': 'Engine stop',
+  '接入本地模型': 'Model connection',
+  '启动并接入模型': 'Start and connect',
+  '重启内核': 'Kernel restart',
+  '下载模型': 'Model download',
+  '取消下载': 'Download cancel',
+  '删除模型文件': 'Model file delete',
   '共 {n} 个': '{n} total',
   '启动中…': 'Starting…',
   '停止中…': 'Stopping…',
   '接入中…': 'Connecting…',
   '首次使用前先安装 llama.cpp，或把已有 llama-server 加入 PATH。':
     'Install llama.cpp first, or add your existing llama-server to PATH.',
-  '删除失败：{message}': 'Delete failed: {message}',
-  '操作失败：{message}': 'Action failed: {message}',
-  '启动失败：{message}': 'Start failed: {message}',
   '国内镜像': 'China mirror',
   '直连官方': 'Direct official',
   '下载源：{source}': 'Source: {source}',
@@ -82,4 +95,5 @@ export const localModels: Record<string, string> = {
     'Fit is estimated at 16k context against {memory} of system memory, excluding other apps.',
   'Mac 为统一内存，GPU 与系统共用同一池。':
     'On Mac, unified memory is shared by the GPU and the system.',
+  '上下文窗口': 'Context window',
 }

@@ -40,7 +40,7 @@ const { lines, running, ensure, exec, clear } = useTerminal(() => props.cwd, () 
 const cmd = ref('')
 const out = ref<HTMLElement | null>(null)
 
-/** ↑/↓  recalls history；游标停在 -1 表示正在编辑新命令。 */
+/** ↑/↓ recalls history；游标停在 -1 表示正在编辑新命令。 */
 const history: string[] = []
 let cursor = -1
 

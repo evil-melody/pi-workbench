@@ -1,7 +1,7 @@
 .app-select {
   position: relative;
   display: inline-block;
-  /* AUDIT-019：宽度由模板经 --select-w 传入；未传时为 auto（行为同从前）。 */
+  /* 宽度由模板经 --select-w 传入；未传时为 auto（行为同从前）。 */
   width: var(--select-w, auto);
 }
 
@@ -90,7 +90,6 @@
 
 /**
  * 菜单宽度按内容撑开，而不是被触发器宽度钳死。
- *
  * 触发器可能是 72px（思考深度）这类极窄控件，若菜单跟随其宽度，
  * 带 hint 的选项会被压成竖排。这里用 min-width 保证不小于触发器、
  * width: max-content 让长描述自然展开，max-width 兜住超长文案。

@@ -67,6 +67,31 @@ describe('对话页版式守卫（源码级）', () => {
   })
 })
 
+describe('团队运行控制面（S1/S2 源码锁）', () => {
+  it('主轮次在跑：发送位换成停止钮（中止本轮）', () => {
+    expect(src).toMatch(/v-if="streaming"\s+type="button"\s+class="stop"/)
+  })
+
+  it('团队后台跑：发送钮改语义为插话，旁挂停止钮并存', () => {
+    // 并存两键：主内核收口后，中途停与修方向都得有落点
+    expect(src).toMatch(/v-if="teamLive"[^>]*class="stop stop-side"/)
+    expect(src).toMatch(/:title="teamLive \? t\('插话给团队'\) : t\('发送'\)"/)
+  })
+
+  it('空闲 + 团队在场时提交 = steer 路由，且如实告知注入时机', () => {
+    // streaming 分支之后、dispatchToPi 之前落 teamLive 分支
+    expect(src).toMatch(/if \(teamLive\.value\) \{[\s\S]*?agentTeamSteer/)
+    // 不撒谎：修正排队在下一个成员开工时，跑动中的成员不受影响
+    expect(src).toMatch(/已排队插话：将在下一个成员开工时注入/)
+  })
+
+  it('停止编排覆盖未收口运行，判据与 teamLive 同源', () => {
+    // liveDispatchRefs 是唯一的「未收口」判据；teamLive 由它派生（禁两份口径）
+    expect(src).toMatch(/const teamLive = computed\(\(\) => liveDispatchRefs\.value\.length > 0\)/)
+    expect(src).toMatch(/refs\.map\(\(r\) => agentTeamCancelRun\(r\.teamId, r\.runId\)/)
+  })
+})
+
 describe('新会话', () => {
   it('轮次加一，用来强制对话页重挂载', () => {
     const before = chatEpoch.value

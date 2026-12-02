@@ -3,8 +3,7 @@ import { fmtClock } from '@/utils/timeAgo'
 import type { ConvMessage } from '@/composables/useConversationIO'
 
 /**
- * 会话导出为可读文本（dsh 的 session log 口径，§5.3 收口）。
- *
+ * 会话导出为可读文本（dsh 的 session log 口径）。
  * 与 `serializeConversation`（迁移用 JSON）并列的第二种导出口径：给人读的
  * 逐轮纯文本转写，不是给机器往返的。规则照 dsh 的逐轮日志习惯：
  * - 头部一行元信息（导出时刻 + 条数），正文按消息到达顺序逐条；

@@ -5,7 +5,6 @@ import { formatConversationLog } from '@/utils/conversationLog'
 
 /**
  * 会话导入 / 导出（迁移）。
- *
  * 设计边界：Pi 内核自管 `.pi/sessions/` 持久化，workbench 层的「会话」是前端
  * `usePi` 的 `messages` 数组。这里的迁移只负责把这份内存对话序列化成
  * **版本化 JSON 文件**，导出落盘 / 导入读回都走真实 Tauri 对话框 + 后端命令，

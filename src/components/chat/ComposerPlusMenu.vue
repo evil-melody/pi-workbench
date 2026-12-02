@@ -1,15 +1,10 @@
 <script setup lang="ts">
 /**
- * Composer「+」菜单（1:1 对齐 WorkBuddy 的召唤形态）。
- *
- * 一个入口收六种能力：添加文件 / 模式 / 专家 / 技能 / 连接器 / 角色。
- * 之前是工具条上一排独立触发器（专家一个、角色一个、附件一个），
- * 用户截图指出「专家触发器和下方 chip 并存 = 同一状态两处展示」——
- * 这里收口成单一来源：菜单负责选择，选中态只以 chip 形式贴在触发器旁。
- *
+ * Composer「+」菜单：一个入口收六种能力——添加文件 / 模式 / 专家 /
+ * 技能 / 连接器 / 角色。菜单负责选择，选中态只以 chip 形式贴在
+ * 触发器旁——同一状态不许两处展示。
  * 面板形态：主菜单 + 二级子面板（返回键回退），不做悬停级联 flyout——
  * 子面板复用同一扇定位窗口，flyout 在 28px 高的工具条上定位极易出界。
- *
  * 各行的真实后端（全部已接线，不是装饰）：
  * - 模式：agent/plan/ask 互斥，plan/ask 由 ChatView 拼指令前缀下发；
  * - 专家：experts_list + 真头像，单选，emit 给父级 expertQueue（发送时落策略）；
@@ -130,10 +125,13 @@ function avatarOf(e: ExpertSummary): string {
   return (e.name || e.id).trim().charAt(0).toUpperCase()
 }
 
-/** 单选：点已选中的项 = 取消（与旧 ExpertPicker 同语义）。草稿不可上场。 */
+/** 单选：点已选中的项 = 取消（与旧 ExpertPicker 同语义）。草稿不可上场。
+ * 与专家团互斥：带专家 = 挂载接力路径，带团 = team_dispatch
+ * 路径，两者同挂会让发送混流——团队轮的牵头被专家白名单裁掉派遣工具。 */
 function pickExpert(e: ExpertSummary) {
   if (!e.published) return
   const id = e.id
+  if (id !== selectedExpertId.value && selectedTeamId.value) emit('update:team', [])
   emit('update:expert', id === selectedExpertId.value ? [] : [id])
   close()
 }
@@ -167,19 +165,23 @@ function goSummonMore() {
 }
 
 /** 团队召唤：插入内核命令，任务正文由用户在输入框补完；执行走扩展的 team_dispatch。 */
+const teamsFailed = ref(false)
 async function loadTeams() {
   try {
     const list = await agentTeamsList()
     teams.value = Array.isArray(list) ? list.filter((x) => !x.deleted) : []
+    teamsFailed.value = false
   } catch {
     teams.value = []
+    teamsFailed.value = true
   }
 }
 
 /** 团队绑定：点选 = 选中并收起菜单，父级发送时转成 team_dispatch 工具指令。
- *  以前是把命令塞进输入框，用户截图看到一串内部 id，
- *  既脏又暴露内部标识——选择态应该和专家一样只以 chip 展示一份。 */
+ * 不许把命令塞进输入框——内部 id 上屏既脏又暴露实现。选择态和专家一样
+ * 只以 chip 展示一份。与专家互斥：团队轮的牵头不挂专家身份，见 pickExpert。 */
 function pickTeam(team: TeamEntry) {
+  if (team.id !== selectedTeamId.value && selectedExpertId.value) emit('update:expert', [])
   emit('update:team', team.id === selectedTeamId.value ? [] : [team.id])
   close()
 }
@@ -281,7 +283,7 @@ async function pickRole(id: string) {
 }
 
 /** 主列「角色」行的当前值：与模式/专家同语义，选了就要回显，不能光秃秃。
- *  role_current 只给 id，名字从已加载的 roles 里解析；未加载时回落到 id。 */
+ * role_current 只给 id，名字从已加载的 roles 里解析；未加载时回落到 id。 */
 const roleLabel = computed(() => {
   if (!props.cwd || !roleId.value) return ''
   return roles.value.find((r) => r.id === roleId.value)?.name ?? roleId.value
@@ -352,8 +354,7 @@ function onRow(kind: Panel | 'attach') {
 // ── 定位：fixed + 视口夹取 + 空间不足向上翻（与工具栏菜单同一套规则）──
 const MENU_GAP = 6
 const VIEW_PAD = 8
-// 1:1 WorkBuddy：主列 320 / 行高 46。flyout 子列并排弹出（用户截图
-// 「专家团点进去整屏替换、还带返回键」不对——WorkBuddy 是两列并列）。
+// 主列 320 / 行高 46，flyout 子列并排弹出（两列并列，不是整屏替换）。
 // 视口放不下两列时（< FLYOUT_MIN_VW）回落为 drill-in：子列独占、带返回头。
 const MENU_W = 320
 const FLY_W = 300
@@ -479,9 +480,8 @@ defineExpose({ reload: loadExperts })
       <AppIcon name="mouse-pointer" :size="11" />
       <span class="cpm-chip-name">{{ modeLabel }}</span>
     </span>
-    <!-- 团队绑定 chip：与专家同一形态（选择态只此一处），发送时父级转成 team_dispatch 工具指令。
-         以前把命令塞进输入框，用户看见一串内部 id。 -->
-    <span v-if="selectedTeam" class="cpm-chip team" :title="selectedTeam.id">
+    <!-- 团队绑定 chip：与专家同形态，发送时转成 team_dispatch 工具指令。 -->
+    <span v-if="selectedTeam" class="cpm-chip team" :title="selectedTeam.name || selectedTeam.id">
       <AppIcon name="users" :size="12" />
       <span class="cpm-chip-name">{{ selectedTeam.name || selectedTeam.id }}</span>
       <button
@@ -732,7 +732,13 @@ defineExpose({ reload: loadExperts })
             </div>
           </template>
           <template v-else>
-            <p v-if="!teams.length" class="cpm-empty">{{ t('还没有团队') }}</p>
+            <template v-if="teamsFailed">
+              <p class="cpm-empty">{{ t('团队清单读取失败（内核没有响应）。') }}</p>
+              <div class="cpm-actions">
+                <AppButton variant="secondary" @click="loadTeams">{{ t('重试') }}</AppButton>
+              </div>
+            </template>
+            <p v-else-if="!teams.length" class="cpm-empty">{{ t('还没有团队') }}</p>
             <div v-else class="cpm-list">
               <button
                 v-for="team in teams"

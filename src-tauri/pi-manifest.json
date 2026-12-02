@@ -21,6 +21,8 @@
     "agent-guard.ts",
     "agent-mcp-bridge.ts",
     "agent-tool-gate.ts",
-    "agent-suggest.ts"
+    "agent-suggest.ts",
+    "tool-result-normalize.ts",
+    "expert-mount.ts"
   ]
 }

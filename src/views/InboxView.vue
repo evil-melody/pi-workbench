@@ -2,7 +2,6 @@
 import { t } from '@/i18n'
 /**
  * 收件箱 + 定时任务。
- *
  * 主动服务的产物容器：调度器跑完任务后把结论写进收件箱（Rust 端落盘），
  * 这里负责展示、标记已读、以及创建/暂停/立即执行定时任务。
  * 任务状态机在 Rust 侧，前端不重复计算「下次什么时候跑」。
@@ -273,6 +272,26 @@ async function submitGrant() {
 
 /* ── 收件箱 ───────────────────────────────────────────────── */
 const unread = computed(() => inbox.value.filter((i) => !i.read).length)
+
+/**
+ * 未读驱动排序：失败未读置顶 → 未读成功 →
+ * 已读沉底（组内新在前）。对齐邮件习惯——要处理的浮上来，看过的事沉下去，
+ * 视线不用在一屏里自己分拣轻重。
+ */
+const sortedInbox = computed(() =>
+  [...inbox.value].sort((a, b) => {
+    const wa = (!a.read ? 2 : 0) + (a.kind === 'failure' ? 1 : 0)
+    const wb = (!b.read ? 2 : 0) + (b.kind === 'failure' ? 1 : 0)
+    if (wa !== wb) return wb - wa
+    return b.created_at - a.created_at
+  }),
+)
+
+/** 就地处置：失败条目一键补跑其任务（runNow 语义 = 立即执行一次）。 */
+function rerunItem(item: InboxItem) {
+  void act(`run-${item.job_id}`, () => runNow(item.job_id))
+}
+
 const highlightJob = ref('')
 
 async function openItem(item: InboxItem) {
@@ -368,9 +387,10 @@ onMounted(() => {
     <p v-if="loadError" class="state-error" role="alert">{{ loadError }}</p>
     <p v-if="notice" class="ib-ok" role="status">{{ notice }}</p>
 
-    <section class="ib-panel">
+    <section class="ib-panel" data-zone="results">
       <header class="ib-panel-head">
-        <h2>{{ t('全部产物') }}</h2>
+        <!-- 标出这是「已跑出的结果」，与下方「定时计划」区分。 -->
+        <h2>{{ t('运行产物') }}</h2>
         <span v-if="inbox.length" class="ib-panel-count">
           {{ unread ? t('未读 {0} / 共 {1}', [unread, inbox.length]) : t('共 {0} 条', [inbox.length]) }}
         </span>
@@ -386,7 +406,7 @@ onMounted(() => {
       </ul>
       <ul v-else-if="inbox.length" class="ib-list">
         <li
-          v-for="item in inbox"
+          v-for="item in sortedInbox"
           :key="item.id"
           class="ib-item"
           :class="{ unread: !item.read, failure: item.kind === 'failure' }"
@@ -400,10 +420,21 @@ onMounted(() => {
           <div class="ib-item-main">
             <div class="ib-item-top">
               <span class="ib-item-title" :title="item.title">{{ item.title }}</span>
+              <span v-if="item.kind === 'failure'" class="ib-item-flag st bad">{{ t('失败') }}</span>
               <span class="ib-item-time">{{ timeAgo(item.created_at) }}</span>
             </div>
             <p class="ib-item-body" :title="item.body">{{ item.body }}</p>
           </div>
+          <AppButton
+            v-if="item.kind === 'failure'"
+            variant="secondary"
+            size="sm"
+            class="ib-rerun"
+            :disabled="busy !== ''"
+            @click.stop="rerunItem(item)"
+          >
+            <AppIcon name="refresh" :size="13" />{{ t('补跑') }}
+          </AppButton>
         </li>
       </ul>
       <div v-else-if="!loading" class="empty-state is-compact">
@@ -415,9 +446,9 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="ib-panel">
+    <section class="ib-panel" data-zone="jobs">
       <header class="ib-panel-head">
-        <h2>{{ t('定时任务') }}</h2>
+        <h2>{{ t('定时计划') }}</h2>
         <span v-if="jobs.length" class="ib-panel-count">{{ t('{0} 个', [jobs.length]) }}</span>
       </header>
       <ul v-if="loading" class="sk-list" role="status" :aria-label="t('正在加载定时任务…')">
@@ -440,16 +471,19 @@ onMounted(() => {
           <div class="ib-job-main">
             <div class="ib-job-top">
               <span class="ib-job-title" :title="job.title">{{ job.title }}</span>
-              <span class="ib-chip" :class="`st-${job.status}`">{{ STATUS_LABEL[job.status] }}</span>
-              <span v-if="runningJob === job.id" class="ib-chip st-running">{{ t('执行中') }}</span>
-              <span v-if="job.status === 'running'" class="ib-chip st-locked">{{ t('预授权已锁') }}</span>
+              <span
+                class="ib-chip st"
+                :class="{ ok: job.status === 'done', bad: job.status === 'failed' || job.status === 'interrupted', run: job.status === 'running' }"
+              >{{ STATUS_LABEL[job.status] }}</span>
+              <span v-if="runningJob === job.id" class="ib-chip st run">{{ t('执行中') }}</span>
+              <span v-if="job.status === 'running'" class="ib-chip st dim">{{ t('预授权已锁') }}</span>
             </div>
             <div class="ib-job-meta">
               <span>{{ intervalLabel(job.interval_secs) }}</span>
               <span>{{ nextLabel(job) }}</span>
               <span :title="job.cwd">{{ job.cwd }}</span>
+              <span class="ib-job-grant">{{ grantLabel(job) }}</span>
             </div>
-            <p class="ib-job-grant">{{ grantLabel(job) }}</p>
             <div v-if="usageFor(job)" class="ib-usage">
               <div class="ib-usage-text">
                 <span>{{ t('额度已用 {0} / {1}，剩余 {2}', [usageFor(job)?.used, usageFor(job)?.max, usageLeft(usageFor(job))]) }}

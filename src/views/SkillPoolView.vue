@@ -79,7 +79,7 @@ onMounted(refresh)
     <header class="aops-head">
       <div class="aops-title">
         <h1>{{ t('技能市场池') }}</h1>
-        <p class="muted">{{ t('可复用能力（技能 / 工具 / 连接器）集中地。发布的技能会落盘为') }}<code>SKILL.md</code>{{ t('，被对话里的') }}<code>skill_pool_install</code>{{ t('安装调用。') }}</p>
+        <p class="muted">{{ t('在这里发布可复用的技能。发布后，助手就能在对话里直接使用。') }}</p>
       </div>
       <div class="aops-meta">
         <span class="badge">{{ t('{0} 个技能', [skills.length]) }}</span>
@@ -121,7 +121,7 @@ onMounted(refresh)
     <div v-else-if="!statusError" class="empty-state">
       <div class="empty-icon"><AppIcon name="layers" :size="20" /></div>
       <p class="empty-title">{{ t('市场池还是空的') }}</p>
-      <p class="empty-hint">{{ t('沉淀第一个可复用能力，或在对话里用') }}<code>/skills-market</code>{{ t('查看。') }}</p>
+      <p class="empty-hint">{{ t('发布第一个技能，让助手下次直接拿来用。') }}</p>
       <div class="empty-actions">
         <AppButton variant="primary" @click="dialog = true">{{ t('发布技能') }}</AppButton>
       </div>

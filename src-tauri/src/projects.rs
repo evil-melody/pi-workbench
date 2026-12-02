@@ -1138,6 +1138,28 @@ pub fn project_remove(
     Ok(projects_list(state))
 }
 
+/// 临时工作区目录名：`scratch-<nanos hex><seq hex>`。
+/// 光靠时间戳不够——同一毫秒两次调用会撞号（与 `new_id` 同一套防冲突口径）。
+fn scratch_dir_name() -> String {
+    format!("scratch-{}", new_id(""))
+}
+
+/// #31 首页「没选项目/目录直接发」：自动建一个临时工作区并返回绝对路径。
+///
+/// 落在 `<app_config_dir>/workspaces/` 下（与 attachments/checkpoints 同一可写根），
+/// 前端拿它登记成项目并激活——任务立即能跑、产物有落点，不必先弹原生目录选择器。
+/// 手动选目录的入口（WorkspacePicker）不受影响，这里只是「先发再说」的兜底出口。
+#[tauri::command(async)]
+pub fn workspace_scratch_create(app: AppHandle) -> Result<String, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("取配置目录失败: {e}"))?;
+    let dir = base.join("workspaces").join(scratch_dir_name());
+    fs::create_dir_all(&dir).map_err(|e| format!("建临时工作区失败: {e}"))?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 #[tauri::command(async)]
 pub fn project_set_path(
     app: AppHandle,
@@ -1344,6 +1366,15 @@ mod tests {
             revision: revision.to_string(),
             label: id.to_string(),
         }
+    }
+
+    #[test]
+    fn scratch_dir_names_are_unique_and_prefixed() {
+        // #31 临时工作区的防冲突：同一毫秒连发两次也不能撞（连点发送就会撞）。
+        let a = scratch_dir_name();
+        let b = scratch_dir_name();
+        assert!(a.starts_with("scratch-") && b.starts_with("scratch-"));
+        assert_ne!(a, b);
     }
 
     #[test]

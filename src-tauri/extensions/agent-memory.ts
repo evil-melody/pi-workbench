@@ -6,8 +6,10 @@
  * `<base>/.pi/memory/memory.jsonl`，与 Rust `agent_memory_list` 共用同一份磁盘状态，
  * agent 面与人面一致。
  *
- * 召回为多信号词面评分（中文 bigram + 标签加权 + 覆盖率归一 + 时效微加分），
- * 非语义向量；语义 RAG 列入 docs/AGENT-OPS.md §B 期。
+ * 召回为词面 + 语义双通道 RRF 融合（S2）：词面 = 中文 bigram + 标签加权 +
+ * 覆盖率 + 时效；语义 = 读外壳派生缓存 `<config>/.pi/memory/vectors.jsonl`
+ * 做余弦（Pi 进程够不到 Tauri IPC/LanceDB，缓存桥接）。语义不可用自动退化
+ * 纯词面，永不比现状差。
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -152,16 +154,132 @@ export function scoreOf(q: string, e: MemEntry, now = Date.now()): number {
   return coverage + recency
 }
 
-/** 召回：只返回有效条目，按多信号分排序；tags 过滤为任一命中。 */
-export function recall(q: string, limit = 5, tags: string[] = []): MemEntry[] {
+// ── 语义通道（S2 融合召回）────────────────────────────────────
+// Pi 进程够不到 Tauri IPC / LanceDB（native 依赖），但外壳每次向量化成功
+// 都同步追加派生缓存 `<config>/.pi/memory/vectors.jsonl`（id+vector，同 id
+// 后者胜）并快照网关 `vec-gateway.json`。这里读缓存 + fetch 本机 embedding
+// 做余弦，与词面通道 RRF 融合；缓存或服务不可用 → 纯词面（现状即下限）。
+
+type VecRow = { id: string; vector: number[] }
+
+function loadVectorCache(): VecRow[] {
+  const f = path.join(piHome(), '.pi', 'memory', 'vectors.jsonl')
+  if (!existsSync(f)) return []
+  const byId = new Map<string, number[]>()
+  for (const line of readFileSync(f, 'utf8').split('\n')) {
+    const s = line.trim()
+    if (!s) continue
+    try {
+      const v = JSON.parse(s)
+      if (typeof v?.id === 'string' && Array.isArray(v?.vector)) {
+        byId.set(v.id, v.vector.map(Number))
+      }
+    } catch {
+      /* 坏行跳过：追加流只在进程崩溃时可能留半行，不能因此毙掉整个通道 */
+    }
+  }
+  return [...byId.entries()].map(([id, vector]) => ({ id, vector }))
+}
+
+function readGateway(): { baseUrl: string; model: string } | null {
+  const f = path.join(piHome(), '.pi', 'memory', 'vec-gateway.json')
+  if (!existsSync(f)) return null
+  try {
+    const g = JSON.parse(readFileSync(f, 'utf8'))
+    if (typeof g?.baseUrl === 'string' && typeof g?.model === 'string') {
+      return { baseUrl: g.baseUrl, model: g.model }
+    }
+  } catch {
+    /* 网关损坏 = 语义通道不可用，词面照常 */
+  }
+  return null
+}
+
+/** 余弦相似度（向量已按维度对齐；零向量防护返回 0）。 */
+export function cosineSimilar(a: number[], b: number[]): number {
+  let dot = 0
+  let na = 0
+  let nb = 0
+  const n = Math.min(a.length, b.length)
+  for (let i = 0; i < n; i++) {
+    dot += a[i] * b[i]
+    na += a[i] * a[i]
+    nb += b[i] * b[i]
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb)
+  return denom > 0 ? dot / denom : 0
+}
+
+/** RRF 融合（K=60，与 Rust ab_bench 同款）：两通道排名互换倒数和。 */
+export function rrfFuse(orders: number[][]): Map<number, number> {
+  const K = 60
+  const out = new Map<number, number>()
+  for (const order of orders) {
+    order.forEach((idx, rank) => {
+      out.set(idx, (out.get(idx) ?? 0) + 1 / (K + rank + 1))
+    })
+  }
+  return out
+}
+
+/** query 向量化：走网关快照里的本机服务；任何失败 → null（fail-open）。 */
+async function embedQuery(q: string): Promise<number[] | null> {
+  const gw = readGateway()
+  if (!gw) return null
+  try {
+    const resp = await fetch(`${gw.baseUrl.replace(/[/]+$/, '')}/api/embed`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: gw.model, input: q }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!resp.ok) return null
+    const data: any = await resp.json()
+    const vec = data?.embeddings?.[0]
+    return Array.isArray(vec) && vec.length ? vec.map(Number) : null
+  } catch {
+    return null
+  }
+}
+
+/** 同义改写进语义通道的最低余弦（ponytail: bge-m3 经验值 0.35；换模型须重标）。 */
+export const SEMANTIC_MIN_COSINE = 0.35
+
+/**
+ * 融合召回：词面（全序）+ 语义（余弦全序）→ RRF。返回条目+融合分+通道标记。
+ * 语义通道 id 映射不回有效条目（墓碑/硬失效）时自然剔除。
+ */
+export async function recallFused(
+  q: string,
+  limit = 5,
+  tags: string[] = [],
+): Promise<{ entry: MemEntry; score: number; semantic: boolean }[]> {
   const wanted = tags.map((t) => t.toLowerCase()).filter(Boolean)
-  return loadAll()
-    .filter((e) => !wanted.length || e.tags.some((t) => wanted.includes(t.toLowerCase())))
-    .map((e) => ({ e, s: scoreOf(q, e) }))
+  const pool = loadAll().filter(
+    (e) => !wanted.length || e.tags.some((t) => wanted.includes(t.toLowerCase())),
+  )
+  const lex = pool
+    .map((e, i) => ({ i, s: scoreOf(q, e) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)
+    .map((x) => x.i)
+  let vecOrder: number[] = []
+  const qv = await embedQuery(q)
+  if (qv) {
+    const rows = loadVectorCache()
+    const idIdx = new Map(pool.map((e, i) => [e.id, i]))
+    vecOrder = rows
+      .map((row) => ({ i: idIdx.get(row.id), s: cosineSimilar(qv, row.vector) }))
+      .filter((x): x is { i: number; s: number } => x.i !== undefined && x.s >= SEMANTIC_MIN_COSINE)
+      .sort((a, b) => b.s - a.s)
+      .map((x) => x.i)
+  }
+  const semanticSet = new Set(vecOrder)
+  const fused = rrfFuse([lex, vecOrder])
+  return [...fused.entries()]
+    .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
-    .map((x) => x.e)
+    .map(([i, score]) => ({ entry: pool[i], score, semantic: semanticSet.has(i) }))
 }
 
 // ── 画像：Rust 折叠出的只读视图，扩展只读不写 ────────────────
@@ -211,21 +329,25 @@ let activeJobId: string | null = null
 let writesThisTurn = 0
 const PROACTIVE_WRITE_LIMIT = 3
 
-/** 召回注入：对话与主动任务共用这一条路径（都经过 before_agent_start）。 */
-export function buildAddendum(prompt: string): string {
+/** 召回注入：对话与主动任务共用这一条路径（都经过 before_agent_start）。
+ *  融合排序（词面+语义 RRF）；语义通道不可用时 recallFused 自动退化为纯词面。 */
+export async function buildAddendum(prompt: string): Promise<string> {
   const query = prompt.replace(JOB_HEADER, '').trim()
   if (query.length < 2) return ''
-  const hits = recall(query, 5).filter((e) => scoreOf(query, e) >= 0.08)
+  const hits = (await recallFused(query, 5)).filter(
+    // 词面门 0.08 照旧；语义命中自带 0.35 余弦门，不再受词面分约束。
+    (x) => x.semantic || scoreOf(query, x.entry) >= 0.08,
+  )
   const memBlock = hits.length
     ? `## 相关长期记忆（自动召回 ${hits.length} 条，可被更正或遗忘）\n${hits
-        .map((h) => `- [${h.tags.join(',') || '无标签'}] ${h.text.slice(0, 120)}`)
+        .map((h) => `- [${h.entry.tags.join(',') || '无标签'}] ${h.entry.text.slice(0, 120)}`)
         .join('\n')}\n`
     : ''
   return `${profileText(readProfile())}${memBlock}`.slice(0, 900)
 }
 
 export default function (pi: any) {
-  pi.on('before_agent_start', (ctx: any) => {
+  pi.on('before_agent_start', async (ctx: any) => {
     // 每轮重置：主动任务标记与写入计数只在当前这一轮有效。
     activeJobId = null
     writesThisTurn = 0
@@ -233,7 +355,7 @@ export default function (pi: any) {
     const m = prompt.match(JOB_HEADER)
     if (m) activeJobId = m[1]
 
-    const addendum = buildAddendum(prompt)
+    const addendum = await buildAddendum(prompt)
     if (!addendum) return {}
     const opts = ctx?.systemPromptOptions
     if (opts) {
@@ -250,6 +372,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'memory_store',
     label: '记忆写入',
+    promptSnippet: '把一条值得长期保留的信息写入分层记忆',
     description:
       '把一条值得长期保留的信息写入分层记忆（ts/text/tags），供后续 memory_recall 召回。' +
       '用户画像用保留标签：profile:preference=<偏好>、profile:taboo=<禁忌>、profile:goal=<长期目标>、profile:workflow=<工作方式>。' +
@@ -301,8 +424,9 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'memory_recall',
     label: '记忆召回',
+    promptSnippet: '按关键词/标签召回分层记忆（词面+语义融合），返回最相关条目及其 id',
     description:
-      '按多信号评分（词面命中 + 标签加权 + 覆盖率 + 时效）检索分层记忆，返回最相关的若干条及其 id。中文按 bigram 切词；语义向量召回属后续演进',
+      '多信号融合检索分层记忆：词面（bigram 命中 + 标签加权 + 覆盖率 + 时效）与语义（本机 embedding 余弦，读派生缓存）按 RRF 排名融合；语义通道不可用时自动退化为纯词面。返回最相关的若干条及其 id',
     parameters: {
       type: 'object',
       properties: {
@@ -322,12 +446,13 @@ export default function (pi: any) {
       if (!q) return { content: 'query 为空', terminate: false }
       const limit = Math.max(1, Math.min(20, Number(args?.limit) || 5))
       const tags = Array.isArray(args?.tags) ? args.tags.map(String) : []
-      const hits = recall(q, limit, tags).map((e) => ({
-        id: e.id,
-        text: e.text,
-        tags: e.tags,
-        ts: e.ts,
-        score: scoreOf(q, e),
+      const hits = (await recallFused(q, limit, tags)).map((x) => ({
+        id: x.entry.id,
+        text: x.entry.text,
+        tags: x.entry.tags,
+        ts: x.entry.ts,
+        score: x.score,
+        semantic: x.semantic,
       }))
       if (!hits.length) return { content: '没有命中任何记忆', details: { hits: [] } }
       const lines = hits.map(
@@ -340,6 +465,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'memory_update',
     label: '记忆更正',
+    promptSnippet: '更正一条已有记忆的正文或标签（需先拿到 id）',
     description: '更正一条已有记忆的正文或标签（append-only，不物理改写），需要先用 memory_recall 拿到 id',
     parameters: {
       type: 'object',
@@ -370,6 +496,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'memory_forget',
     label: '记忆遗忘',
+    promptSnippet: '遗忘一条记忆：立即不再召回，24 小时内可恢复',
     description:
       '遗忘一条记忆：立即不再召回，24 小时内可在记忆页恢复，到期硬失效。需要先用 memory_recall 拿到 id',
     parameters: {

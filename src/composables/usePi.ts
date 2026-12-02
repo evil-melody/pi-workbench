@@ -5,7 +5,9 @@ import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { flattenTree, type FlatNode, type PiTreeNode } from '@/composables/useSessionTree'
 import { applyEvent, emptyUsageState, type EventCtx, type PiUsage, type QueueState, type QueueMutation, type UsageState, emptyQueueState, queueEntries, mutateQueueSnapshot, readQueueUpdate } from '@/composables/piEvents'
 import type { PiFileChange } from '@/utils/fileChanges'
+import { coalesceIntoFrame } from '@/utils/frameCoalesce'
 import { stripAskInstruction, stripPlanInstruction } from '@/utils/planMode'
+import { DISPATCH_TASK_MARK } from '@/utils/teamDispatch'
 import { traceLog } from '@/composables/useWebLog'
 
 /**
@@ -20,7 +22,6 @@ const noKernel = () =>
 
 /**
  * 内核退出要不要惊动用户。
- *
  * 三条同时成立才算「本轮真有内容可能丢失」：有请求在飞、不是计划内停止的伴生退出、
  * 且不是同一次退出被重复订阅推来的第二条。
  * 空闲时退出（未发消息）一律不提示——后端会自动拉起，提示只会制造恐慌。
@@ -45,6 +46,9 @@ export function idleTimeoutMs(toolRunning: boolean): number {
 
 /** 看门狗巡检间隔：5s 一次，超时误差不超过一个 tick。 */
 export const IDLE_WATCHDOG_TICK_MS = 5_000
+
+/** abort 静默窗（ms）：窗内迟到的 message_update 照常上屏但不复活「执行中」。 */
+const ABORT_QUIET_MS = 500
 
 export interface PiMsg {
   id: string
@@ -74,11 +78,11 @@ export interface PiMsg {
    * 内核稍后回显同一文本时按此标记去重，而不是凭 `queued`——普通 prompt 也要去重。
    */
   synth?: boolean
-  /** G2：本条 assistant 消息涉及的文件改动（edit/write 工具调用，按调用顺序）。 */
+  /** 本条 assistant 消息涉及的文件改动（edit/write 工具调用，按调用顺序）。 */
   fileChanges?: PiFileChange[]
-  /** G3：本条 user 消息对应的 checkpoint turn seq（>0 才可「回到此处」）。 */
+  /** 本条 user 消息对应的 checkpoint turn seq（>0 才可「回到此处」）。 */
   turnSeq?: number
-  /** G5：本条 assistant 消息是计划模式产出——分步计划卡，等用户确认后执行。 */
+  /** 本条 assistant 消息是计划模式产出——分步计划卡，等用户确认后执行。 */
   plan?: PiPlan
   /**
    * dsh 对齐：工具 chip 的调用 id（`toolcall_start.toolCall.id`）。
@@ -93,13 +97,20 @@ export interface PiMsg {
   /** 工具执行失败（`tool_execution_end.isError`）。 */
   toolError?: boolean
   /**
+   * 团队调度信封：`team_dispatch` 的入参 team_id 与返回 result.details.run_id。
+   * 与轨迹层 runChain 读的桥侧字段同名同口径——对话流的派遣卡凭这对键
+   * 订阅 useTeamRunFeed，从文案里正则抠「运行 #xxxx」是猜，不收。
+   */
+  toolTeamId?: string
+  toolRunId?: string
+  /**
    * 思考（thinking）文本聚合：内核 message_update 内层 thinking_delta 逐段追加，
    * 渲染成 turn 内的 Think 折叠行（对齐 dsh 的一轮 = Think → 正文 → 工具行）。
    */
   reasoning?: string
 }
 
-/** G5：计划卡状态。pending=待确认；executing=已批准、执行 prompt 已下发。 */
+/** 计划卡状态。pending=待确认；executing=已批准、执行 prompt 已下发。 */
 export interface PiPlan {
   steps: string[]
   /** 触发该计划的用户原始任务（执行 prompt 要带回它，防执行时丢目标）。 */
@@ -107,13 +118,13 @@ export interface PiPlan {
   state: 'pending' | 'executing'
 }
 
-/** #76 M3：受影响文件（绝对路径 + 归属的最早备份轮）。 */
+/** 受影响文件（绝对路径 + 归属的最早备份轮）。 */
 export interface RewindFile {
   path: string
   from_seq: number
 }
 
-/** G3：rewind 结果（Rust checkpoint_rewind 原样回传）。 */
+/** rewind 结果（Rust checkpoint_rewind 原样回传）。 */
 export interface RewindReport {
   seq: number
   restored: RewindFile[]
@@ -123,7 +134,7 @@ export interface RewindReport {
   fork_entry_id: string | null
 }
 
-/** #76 M3：回退前 dry-run（Rust checkpoint_preview 原样回传）。 */
+/** 回退前 dry-run（Rust checkpoint_preview 原样回传）。 */
 export interface RewindPreview {
   seq: number
   restore: RewindFile[]
@@ -149,7 +160,7 @@ export interface PiAttachment {
  */
 export interface PiQuote {
   id: string
-  /** text=纯文本选区；table/widget 留给后续结果区引用（#66），数据层先支持三种。 */
+  /** text=纯文本选区；table/widget 留给后续结果区引用，数据层先支持三种。 */
   kind: 'text' | 'table' | 'widget'
   /** 被引用的原文（可多行）。 */
   text: string
@@ -161,9 +172,7 @@ export interface PiQuote {
 
 /**
  * 构造发给 Pi 的 prompt 文本。
- *
- * Pi RPC 的 `prompt.message` 当前只接受字符串（实证：传 content 数组报
- * `text.startsWith is not a function`），所以多模态附件以「路径引用块」追加进文本，
+ * Pi RPC 的 `prompt.message` 当前只接受字符串，所以多模态附件以「路径引用块」追加进文本，
  * Pi 用其文件工具按路径读取。保持 message 为字符串是硬约束，不可改成形如
  * `[{type:image_url}]` 的对象——那是内核侧的能力，工作端只能绕行。纯函数，可单测。
  */
@@ -216,8 +225,8 @@ export function buildPrompt(
 }
 
 /** buildPrompt 的逆运算：从下发给内核的正文还原「用户原文 + 附件 + 引用」。
- *  dispatchToPi 会加 `preamble\n\n---\n\n` 前缀、buildPrompt 会追加引用/附件块，
- *  journal 回放时必须都剥掉，气泡里才显示用户原话而不是大段项目上下文。 */
+ * dispatchToPi 会加 `preamble\n\n---\n\n` 前缀、buildPrompt 会追加引用/附件块，
+ * journal 回放时必须都剥掉，气泡里才显示用户原话而不是大段项目上下文。 */
 export function splitPromptBody(body: string): {
   text: string
   attachments: PiAttachment[]
@@ -226,9 +235,14 @@ export function splitPromptBody(body: string): {
   const SEP = '\n\n---\n\n'
   const ATT = `\n\n${ATTACHMENT_MARKER}\n`
   const QT = `\n\n${QUOTE_MARKER}\n`
-  const sepAt = body.indexOf(SEP)
-  let rest = sepAt >= 0 ? body.slice(sepAt + SEP.length) : body
-  // G5：plan/ask 指令前缀拼在最外，无 preamble（无 SEP）时会残留在 rest 头部，剥掉。
+  // 派遣指令壳剥在最外：团队轮下发体 = 指令头 + USER TASK 标记 + （preamble + 原文）。
+  // 无 preamble 时 SEP 切分够不着，整包指令会漏成用户气泡（真机截图「人」泡里
+  // 躺着 "You are the team lead…"）。
+  const dispAt = body.indexOf(DISPATCH_TASK_MARK)
+  let rest = dispAt >= 0 ? body.slice(dispAt + DISPATCH_TASK_MARK.length) : body
+  const sepAt = rest.indexOf(SEP)
+  if (sepAt >= 0) rest = rest.slice(sepAt + SEP.length)
+  // plan/ask 指令前缀拼在最外，无 preamble（无 SEP）时会残留在 rest 头部，剥掉。
   rest = stripAskInstruction(stripPlanInstruction(rest))
   const attachments: PiAttachment[] = []
   const attAt = rest.indexOf(ATT)
@@ -255,7 +269,7 @@ export function splitPromptBody(body: string): {
     rest = rest.slice(0, qtAt)
     let cur: PiQuote | null = null
     for (const raw of block.split('\n')) {
-      // 与 renderQuoteBlock 严格镜像（`- [n] ` / `  批注: ` 都是精确单空格）：
+      // 与 renderQuoteBlock 严格镜像（`- [n] ` / ` 批注: ` 都是精确单空格）：
       // 宽松的 \s* + trimEnd 会把原文首尾的空格当格式符吃掉，往返就不无损了。
       const head = /^- \[\d+\] (.*)$/.exec(raw)
       if (head) {
@@ -284,18 +298,18 @@ export function usePi() {
   /** 会话级 token 用量（内核真实上报，非估算）。 */
   const usage = ref<UsageState>(emptyUsageState())
   /**
-   * G5：plan 轮待确认计划。dispatchToPi 在 plan 模式发送前置值，
+   * plan 轮待确认计划。dispatchToPi 在 plan 模式发送前置值，
    * 该轮 assistant 回复落定时由 applyEvent 消费（解析成计划卡）并清空。
    * 跨模块可见是为了让 eventCtx 用 getter/setter 桥接，消费写回同一 ref。
    */
   const planPending = ref<{ task: string } | null>(null)
   /**
-   * M5：本轮落定后扩展产出的延续问题。eventCtx 用 getter/setter 桥接，
+   * 本轮落定后扩展产出的延续问题。eventCtx 用 getter/setter 桥接，
    * 新条目到达整体覆盖；用户发送/换会话时前端自行清空。
    */
   const suggestions = ref<string[]>([])
   /**
-   * G6：消息队列（steer 插话 + follow_up 排队）。以内核 queue_update 事件为
+   * 消息队列（steer 插话 + follow_up 排队）。以内核 queue_update 事件为
    * 权威数据源——入队/消费内核都会回推，前端不维护副账。
    */
   const queue = ref<QueueState>(emptyQueueState())
@@ -312,6 +326,12 @@ export function usePi() {
   /** 正在执行的工具调用 id：有工具在跑时超时阈值放宽（工具期间内核不发事件）。 */
   const activeTools = new Set<string>()
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
+  /**
+   * abort 静默窗截止时刻（ms）：窗内到达的 `message_update` 照常上屏正文，
+   * 但不再把 `streaming` 拉回 true——abort 的往返窗口里内核可能还挤进
+   * 几条迟到增量，复活「执行中」会让界面永远等一条不会再来的 message_end。
+   */
+  let abortQuietUntil = 0
   /**
    * 超时收口信号：每收口一次 +1。ChatView 据此做内核自检（活着就 abort 收轮、
    * 死了就重新拉起）并把消息放回输入框——超时不是取消，用户要能立刻续上。
@@ -380,7 +400,7 @@ export function usePi() {
   }
 
   /**
-   * G3：开轮快照。prompt 下发前调用：Rust 记下当前会话树叶子并打 marker，
+   * 开轮快照。prompt 下发前调用：Rust 记下当前会话树叶子并打 marker，
    * 返回 turn seq（挂在 user 消息上，「回到此处」用）。失败返回 0（不阻断发送）。
    */
   async function beginTurn(promptHead: string): Promise<number> {
@@ -395,8 +415,8 @@ export function usePi() {
   }
 
   /**
-   * G3：回到某轮之前——还原**该轮起** edit/write 改过的文件、删除该轮起新建的
-   * 文件（#76 区间语义）+ fork 会话树。bash 产生的变更不在快照范围（对齐
+   * 回到某轮之前——还原**该轮起** edit/write 改过的文件、删除该轮起新建的
+   * 文件+ fork 会话树。bash 产生的变更不在快照范围（对齐
    * Claude Code checkpoint 限制）。
    */
   async function rewindTurn(seq: number): Promise<RewindReport> {
@@ -405,7 +425,7 @@ export function usePi() {
     return rep
   }
 
-  /** #76 M3：回退前 dry-run——确认框列受影响产物用（不落盘）。 */
+  /** 回退前 dry-run——确认框列受影响产物用（不落盘）。 */
   async function previewTurn(seq: number): Promise<RewindPreview> {
     return await invoke<RewindPreview>('checkpoint_preview', { seq })
   }
@@ -428,7 +448,6 @@ export function usePi() {
 
   /**
    * 发送前先把用户原文落 journal（在乐观气泡出现后立刻调用）。
-   *
    * 下发前还要收集项目上下文（最多 3.5s）；这段窗口内刷新 / 重挂载会丢掉
    * 尚未下发的消息。先落一条 `user_prompt`，回放即可还原；
    * 随后的 `send(..., journaled=true)` 不再重复合成。
@@ -503,16 +522,22 @@ export function usePi() {
   /** 只消费流式事件。`pi://event` 里已不含命令响应（响应由 pi_call 路由）。 */
   /** 应用一条事件到状态（不含节流判断）。 */
   function applyNow(rec: any) {
-    // ctx 跨事件复用：fileGroupId（G2 文件改动归组）必须跨事件保留，
+    // ctx 跨事件复用：fileGroupId必须跨事件保留，
     // 每条事件新建 ctx 会把归组状态冲掉。
     if (!eventCtx) {
       eventCtx = {
-        messages: messages.value,
+        // messages 必须是 getter 而不是建 ctx 那一刻的数组引用：ChatView 有
+        // 三处整体替换（切入 worktree、两处历史回放 `messages.value = rep.messages`）。
+        // 快照引用会让替换后的实时事件全写进死数组——表现是「消息发出去了、
+        // chip 行还在（轨迹是独立监听通道）、assistant 回复与推理/返回两行永远不见」。
+        get messages() {
+          return messages.value
+        },
         streaming: streaming.value,
         nextId: () => `a${seq++}`,
         usage: usage.value,
         fileGroupId: null,
-        // G5：getter/setter 桥接 planPending——applyEvent 消费后写回的 null
+        // getter/setter 桥接 planPending——applyEvent 消费后写回的 null
         // 必须同步到 ChatView 看到的同一个 ref，值拷贝会残留上一轮的待确认态。
         get planPending() {
           return planPending.value
@@ -520,7 +545,7 @@ export function usePi() {
         set planPending(v) {
           planPending.value = v
         },
-        // M5：推荐源同 planPending——applyEvent 写入写回同一 ref。
+        // 推荐源同 planPending——applyEvent 写入写回同一 ref。
         get suggestions() {
           return suggestions.value
         },
@@ -538,20 +563,27 @@ export function usePi() {
   }
 
   /**
-   * 流式合并：一条待应用的 `message_update`，配合下面的定时器按帧落盘。
-   * 内核这些事件只带**增量**（`text_delta.delta`），同帧内必须累加；
-   * 直接覆盖会把整段回复丢成空消息（实测本地小模型一次回复落在一帧内）。
+   * 流式合并：一帧待应用的 `message_update` **有序缓冲**，配合定时器按帧落盘。
+   * 内核事件只带**增量**（`text_delta.delta`），同帧内必须累加，直接覆盖会丢回复。
+   * 坑：内核事件连发成簇（毫秒级），单槽「异型后到覆盖」会把簇里的
+   * `toolcall_start` 丢掉 → chip 不建 → 随后的 `tool_execution_end` 无落点，
+   * 返回内容被丢。合并规则是纯函数 `coalesceIntoFrame`（同型合并、换型追加保序）。
    */
-  let pendingDelta: any = null
+  let pendingFrame: unknown[] = []
   let deltaTimer: ReturnType<typeof setTimeout> | null = null
-  /** 跨事件复用的事件受理上下文（G2 文件改动归组 / G5 待确认计划状态挂在上面）。 */
+  /** 跨事件复用的事件受理上下文。 */
   let eventCtx: EventCtx | null = null
 
-  function flushDelta() {
-    deltaTimer = null
-    const rec = pendingDelta
-    pendingDelta = null
-    if (rec) applyNow(rec)
+  /** 按到达顺序把整帧落盘。同步循环内 Vue 只触发一次渲染，成本与单条应用等价。 */
+  function flushFrame() {
+    if (deltaTimer) {
+      clearTimeout(deltaTimer)
+      deltaTimer = null
+    }
+    if (!pendingFrame.length) return
+    const frame = pendingFrame
+    pendingFrame = []
+    for (const rec of frame) applyNow(rec)
   }
 
   /** 收掉看门狗：正常落定 / 用户取消 / 超时收口都走这里。 */
@@ -565,7 +597,6 @@ export function usePi() {
 
   /**
    * 空闲超时收口：这一轮不再等 provider。
-   *
    * 与「用户取消」是两种结果：取消是用户意图（`abort:graceful` + 中断收据），
    * 这里是链路无响应（`turn:timeout` + 系统消息 + 消息回填输入框）。
    * 收口前先把已收到的增量冲掉，用户看到的正文不因超时丢字。
@@ -574,15 +605,7 @@ export function usePi() {
     const limit = idleTimeoutMs(activeTools.size > 0)
     const idle = Date.now() - lastTurnEventAt
     traceLog('turn:timeout', `idle=${idle}ms limit=${limit}ms tools=${activeTools.size}`)
-    if (deltaTimer) {
-      clearTimeout(deltaTimer)
-      deltaTimer = null
-    }
-    if (pendingDelta) {
-      const p = pendingDelta
-      pendingDelta = null
-      applyNow(p)
-    }
+    flushFrame()
     streaming.value = false
     for (const m of messages.value) if (m.streaming) m.streaming = false
     pushSystem(
@@ -615,6 +638,11 @@ export function usePi() {
   function handle(rec: any) {
     // 任何事件都算「内核还活着」：空闲判据只看距上次事件的间隔，不看总时长。
     lastTurnEventAt = Date.now()
+    // 非流式事件到达前先冲帧：内核事件流的总顺序必须保住——
+    // `tool_execution_end` 可能紧跟在 `toolcall_start` 的连发簇之后到达，
+    // 帧里还有没落盘的 `toolcall_start` 时 chip 尚未建立，结果会找不到落点被丢。
+    // `message_update` 自己走缓冲路径，不需要先冲。
+    if (rec?.type !== 'message_update') flushFrame()
     // 工具执行期间内核不发增量事件，用调用 id 维护在跑集合，阈值据此放宽。
     const callId = String(rec?.toolCallId ?? rec?.toolName ?? '')
     if (callId) {
@@ -624,7 +652,7 @@ export function usePi() {
         if (rec?.toolName) activeTools.delete(String(rec.toolName))
       }
     }
-    // G6：队列回推（steer/follow_up 入队与消费时内核都会发）——chip 的权威数据源。
+    // 队列回推（steer/follow_up 入队与消费时内核都会发）——chip 的权威数据源。
     if (rec?.type === 'queue_update') {
       const q = readQueueUpdate(rec)
       if (q) queue.value = q
@@ -642,15 +670,7 @@ export function usePi() {
     if (rec?.type === 'agent_settled' || rec?.type === 'process_exit') {
       // 先把待落盘的增量冲掉：否则它会在落定之后才应用，正文丢失且
       // 流式游标挂死。冲完再应用结束态，顺序与内核语义一致。
-      if (deltaTimer) {
-        clearTimeout(deltaTimer)
-        deltaTimer = null
-      }
-      if (pendingDelta) {
-        const p = pendingDelta
-        pendingDelta = null
-        applyNow(p)
-      }
+      // （handle 顶部的通用冲帧已覆盖，这里不重复。）
       // 内核自灭必须让用户看见：否则消息停在「已发送」，表现为「点了没反应」。
       // 主动重启（pi_restart）会先发 kernel_restarted，5 秒内的 process_exit 视为重启伴生，不打扰。
       if (rec?.type === 'process_exit') {
@@ -685,35 +705,40 @@ export function usePi() {
     // 主线程会饱和到「整窗卡死 + IMK run loop 报错」。合并成 ~60ms 一帧，
     // 渲染成本从「每条事件一次」降到「每秒十几次」，观感仍是流式。
     if (rec?.type === 'message_update') {
-      streaming.value = true
-      const ev = rec.assistantMessageEvent
-      const prev = pendingDelta?.assistantMessageEvent
-      // 同帧内同类型的增量累加，其它事件（toolcall_* / text_end）保持后到覆盖。
-      if (
-        prev &&
-        ev &&
-        prev.type === ev.type &&
-        (ev.type === 'text_delta' || ev.type === 'thinking_delta') &&
-        typeof prev.delta === 'string' &&
-        typeof ev.delta === 'string'
-      ) {
-        pendingDelta = { ...rec, assistantMessageEvent: { ...ev, delta: prev.delta + ev.delta } }
-      } else {
-        pendingDelta = rec
+      // abort 静默窗：取消后内核可能还挤进几条迟到增量。正文照常上屏，
+      // 但不复活「执行中」、也不留流式光标——abort 之后不会再有 message_end
+      // 来清旗标，挂着就是永久转圈的幽灵尾巴。
+      if (Date.now() < abortQuietUntil) {
+        coalesceIntoFrame(pendingFrame, rec)
+        flushFrame()
+        for (const m of messages.value) if (m.streaming) m.streaming = false
+        return
       }
-      if (!deltaTimer) deltaTimer = setTimeout(flushDelta, 60)
+      streaming.value = true
+      // 连续同型增量合并累加、类型切换追加保序——结构性事件（toolcall_start、
+      // *_end 等）不再被异型覆盖丢掉，详见 frameCoalesce.ts 头注。
+      coalesceIntoFrame(pendingFrame, rec)
+      if (!deltaTimer) deltaTimer = setTimeout(flushFrame, 60)
       return
     }
     applyNow(rec)
   }
 
   /**
-   * G1 优雅中断：走内核原生 `abort` RPC——只中止当前轮，子进程与上下文
+   * 优雅中断：走内核原生 `abort` RPC——只中止当前轮，子进程与上下文
    * （会话树、journal）全部保留；`pi_stop` 杀进程降级为兜底路径。
    * 本地立即收 streaming 相位，不等内核回声（abort 后事件流可能不再发声）。
    */
   async function abortTurn() {
     if (!IN_TAURI) return
+    // 先冲帧再落态：abort 后内核不再发 message_end，缓冲里那几十毫秒的增量
+    // 若留在槽里，会在旗标清零后才落盘——`textAnchor` 凭空建一条 streaming
+    // 消息，用户看到一行挂着光标的幽灵尾巴（内容也晚于「已中断」出现）。
+    // 冲完再清旗标：已收到的正文保住，且不会被标成流式。
+    flushFrame()
+    // 静默窗：abort 的往返与内核收尾之间还可能挤进几条迟到增量，
+    // 它们在 finally 之后才落盘，会把正文标成 streaming 挂出光标。
+    abortQuietUntil = Date.now() + ABORT_QUIET_MS
     // 先落态再发 RPC：abort 的往返窗口里看门狗不能抢跑成「超时」。
     // 取消与超时必须是两种结果，同一次里不允许两条都记。
     streaming.value = false
@@ -729,13 +754,13 @@ export function usePi() {
     }
   }
 
-  /** 显式停止内核前调用：抑制伴生的 process_exit 系统消息（用户主动停的不该再报警）。 */
+  /** 显式停止内核前调用：抑制伴生的 process_exit 系统消息。 */
   function suppressExitNotice() {
     lastKernelStoppedAt = Date.now()
   }
 
   /**
-   * G6：流式中入队（内核 follow_up）——本轮完全结束（无工具调用、无 steer
+   * 流式中入队（内核 follow_up）——本轮完全结束（无工具调用、无 steer
    * 消息）后自动执行为新 prompt。附件走 buildPrompt 路径引用块，与 send 一致。
    */
   async function followUp(text: string, attachments?: PiAttachment[], quotes?: PiQuote[]) {
@@ -743,7 +768,7 @@ export function usePi() {
   }
 
   /**
-   * G6：插话（内核 steer）——本轮工具调用跑完后、下次 LLM 调用前注入，
+   * 插话（内核 steer）——本轮工具调用跑完后、下次 LLM 调用前注入，
    * 用来把跑偏的 agent 拽回当前输入（对齐 Cursor 的 mid-turn 引导）。
    */
   async function steerTurn(text: string, attachments?: PiAttachment[], quotes?: PiQuote[]) {
@@ -751,7 +776,7 @@ export function usePi() {
   }
 
   /**
-   * G6：清空双队列。内核返回被清出的文本（steering/followUp），
+   * 清空双队列。内核返回被清出的文本（steering/followUp），
    * 调用方可选择恢复回编辑器——清空不该让用户白打一遍字。
    */
   async function clearQueue(): Promise<QueueState> {
@@ -759,14 +784,12 @@ export function usePi() {
   }
 
   /**
-   * #69 M7：队列变更（重排/编辑/删除）的统一编排。内核没有重排命令，
+   * 队列变更（重排/编辑/删除）的统一编排。内核没有重排命令，
    * 但 `clear_queue` 返回全部排队文本——清空 → 在快照上做变更 → 按新序
    * 逐条重发，权威仍在内核（queue_update 回推逐条收敛 UI，零副账）。
-   *
    * 快照漂移（clear 与重发之间内核消费了一条）：变更在旧快照上可能越界——
    * 越界回退为「原序回发」，白忙一场但零损失。重发中途失败：尽力按原快照
    * 回发后抛出，调用方落「队列操作失败，请稍后重试」进消息流。
-   *
    * 重发用**下发全文**走 sendQueued：body 已带 buildPrompt 的标记块，
    * 无附件/引用时 buildPrompt(body) === body 原样——二次包装会把块越裹越多。
    */
@@ -787,7 +810,7 @@ export function usePi() {
     }
   }
 
-  // AUDIT-002：`pi://event` 监听必须随组件作用域销毁退订，否则路由切换/重建后
+  // `pi://event` 监听必须随组件作用域销毁退订，否则路由切换/重建后
   // 旧 handler 继续消费事件，表现为重复消息与状态错乱。
   // 只在组件/作用域内注册清理；裸调用（如单测）不注册，避免 Vue 告警。
   // ensure() 的 `if (un || ...) return` 已保证不会重复注册。
@@ -797,6 +820,13 @@ export function usePi() {
       un = null
       stopStreamWatch()
       stopWatchdog()
+      // 帧里的残留不能等 60ms：作用域已销毁，applyNow 写进去的是没人看的数组。
+      // 直接丢弃并清定时器（重挂载走 journal 回放，内容不会真丢）。
+      if (deltaTimer) {
+        clearTimeout(deltaTimer)
+        deltaTimer = null
+      }
+      pendingFrame = []
     })
   }
 

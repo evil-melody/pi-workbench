@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Agent 平台 UI 架构全景",
+    "subtitle": "三大前端模块 × 六大后端服务 — 功能覆盖与缺失标注",
+    "output": "agent-platform-architecture.html"
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 8,
+    "origin": [40, 60],
+    "gapX": 20,
+    "gapY": 32,
+    "cellW": 130,
+    "cellH": 52
+  },
+  "components": [
+    { "id": "agent-list", "type": "frontend", "label": "智能体列表", "sublabel": "Agents/index", "row": 0, "col": 0, "size": [130, 52] },
+    { "id": "agent-detail", "type": "frontend", "label": "智能体详情", "sublabel": "Agents/Detail", "row": 0, "col": 1, "size": [130, 52] },
+    { "id": "swarm-list", "type": "frontend", "label": "群组列表", "sublabel": "Projects/index", "row": 0, "col": 2, "size": [130, 52] },
+    { "id": "topology", "type": "frontend", "label": "蜂群拓扑", "sublabel": "SwarmTopologyEditor", "row": 0, "col": 3, "size": [130, 52] },
+    { "id": "workbench", "type": "frontend", "label": "运行工作台", "sublabel": "Workbench (mock)", "row": 0, "col": 4, "size": [130, 52] },
+    { "id": "knowledge", "type": "frontend", "label": "知识库", "sublabel": "Knowledge/*", "row": 0, "col": 5, "size": [130, 52] },
+    { "id": "models", "type": "frontend", "label": "模型管理", "sublabel": "Models/*", "row": 0, "col": 6, "size": [130, 52] },
+    { "id": "multimedia", "type": "frontend", "label": "多媒体能力", "sublabel": "Multimedia/*", "row": 0, "col": 7, "size": [130, 52] },
+
+    { "id": "governance-api", "type": "backend", "label": "Governance API", "sublabel": "/api/agent/v1", "row": 2, "col": 1, "size": [130, 52] },
+    { "id": "model-api", "type": "backend", "label": "Model API", "sublabel": "/api/model/v1", "row": 2, "col": 4, "size": [130, 52] },
+    { "id": "knowledge-api", "type": "backend", "label": "Knowledge API", "sublabel": "/api/knowledge/v1", "row": 2, "col": 5, "size": [130, 52] },
+    { "id": "multimedia-api", "type": "backend", "label": "Multimedia API", "sublabel": "/api/multimedia/v1", "row": 2, "col": 7, "size": [130, 52] },
+    { "id": "account-api", "type": "backend", "label": "Account API", "sublabel": "/api/account/v1", "row": 2, "col": 3, "size": [130, 52] },
+
+    { "id": "ws-agent", "type": "database", "label": "Agent Definition", "sublabel": "CRUD + Version", "row": 4, "col": 0, "size": [130, 52] },
+    { "id": "ws-template", "type": "database", "label": "Template", "sublabel": "Store + Install", "row": 4, "col": 1, "size": [130, 52] },
+    { "id": "ws-workspace", "type": "database", "label": "Workspace", "sublabel": "Isolation Boundary", "row": 4, "col": 2, "size": [130, 52] },
+    { "id": "ws-grant", "type": "database", "label": "Grant/授权", "sublabel": "Cross-WS Perms", "row": 4, "col": 3, "size": [130, 52] },
+    { "id": "ws-tool", "type": "database", "label": "Tool Registry", "sublabel": "Def + Release", "row": 4, "col": 4, "size": [130, 52] },
+    { "id": "ws-runtime", "type": "database", "label": "Runtime", "sublabel": "Session + Invocation", "row": 4, "col": 5, "size": [130, 52] },
+    { "id": "ws-metrics", "type": "database", "label": "Metrics 🔴", "sublabel": "缺失: 调用/延迟/Token", "row": 4, "col": 6, "size": [130, 52] },
+    { "id": "ws-topology", "type": "database", "label": "Topology 🔴", "sublabel": "缺失: 蜂群关系", "row": 4, "col": 7, "size": [130, 52] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "智能体管理 (Agent + Detail)", "wraps": ["agent-list", "agent-detail"] },
+    { "kind": "region", "label": "蜂群管理 (Workspace + Topology)", "wraps": ["swarm-list", "topology"] },
+    { "kind": "security-group", "label": "Agent Governance 后端", "wraps": ["ws-agent", "ws-template", "ws-workspace", "ws-grant", "ws-tool", "ws-runtime", "ws-metrics", "ws-topology"] }
+  ],
+  "connections": [
+    { "from": "agent-list", "to": "governance-api", "label": "Definitions", "variant": "emphasis", "labelDy": -20 },
+    { "from": "agent-detail", "to": "governance-api", "variant": "emphasis", "labelDy":  -20 },
+    { "from": "swarm-list", "to": "governance-api", "variant": "emphasis", "labelDy":  -20 },
+    { "from": "topology", "to": "governance-api", "label": "🔴 Topology", "labelDy":  -20 },
+    { "from": "workbench", "to": "governance-api", "label": "🔴 Stream", "labelDy":  -20 },
+    { "from": "governance-api", "to": "ws-agent", "label": "", "route": "orthogonal-v" },
+    { "from": "governance-api", "to": "ws-workspace", "label": "", "route": "orthogonal-v" },
+    { "from": "governance-api", "to": "ws-runtime", "label": "", "route": "orthogonal-v" },
+    { "from": "knowledge", "to": "knowledge-api", "variant": "emphasis", "labelDy": -20 },
+    { "from": "models", "to": "model-api", "variant": "emphasis", "labelDy": -20 },
+    { "from": "multimedia", "to": "multimedia-api", "variant": "emphasis", "labelDy": -20 }
+  ],
+  "cards": [
+    { "dot": "amber", "title": "后端服务 (6个)", "items": [
+      "Governance API — 智能体核心 (29 endpoints ✅ + 8 🔴)",
+      "Model API — 模型查询 (基础 ✅)",
+      "Knowledge API — 知识库完整 (30+ endpoints ✅)",
+      "Multimedia API — 多媒体能力 (部分桩 ⚠️)",
+      "Account API — 用户 (基础 ✅, 无认证 🔴)",
+      "Vite proxy :8081 转发 → 各后端服务"
+    ]},
+    { "dot": "cyan", "title": "前端模块 (8个页面)", "items": [
+      "Agents/index.vue — 列表/标签/批量/排序 (重写 ✅)",
+      "Agents/Detail.vue — 详情/版本/会话/授权 (增强 ✅)",
+      "Projects/index.vue — 群组管理/授权 (重写 ✅)",
+      "SwarmTopologyEditor.vue — 蜂群拓扑 (新建 ✅)",
+      "Workbench — Mock 数据 (需改造)",
+      "Knowledge — 知识库 (完整)",
+      "Models — 模型管理 (基础)",
+      "Multimedia — 多媒体 (部分桩)"
+    ]},
+    { "dot": "violet", "title": "功能缺失 (P0)", "items": [
+      "Topology CRUD (后端存储蜂群关系)",
+      "Metrics API (Agent 调用量/延迟/Token)",
+      "Runtime Stream SSE/WS (实时监控)",
+      "Agent 编辑/PATCH (名称描述修改)",
+      "认证系统 (Login/Token Refresh)"
+    ]}
+  ]
+}

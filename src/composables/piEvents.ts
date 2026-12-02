@@ -43,7 +43,6 @@ function extractThinking(msg: unknown): string {
 
 /**
  * 工具载荷（参数 / 结果）转可读文本并截断。
- *
  * 内核的 `args` 可能是字符串（bash 命令）或对象（edit 的 path/old/new），
  * `result` 常见形状是 `{content:[{type:'text',text}]}`——先取文本块，
  * 取不到再整体 JSON 序列化。纯函数，可单测。
@@ -70,7 +69,6 @@ function clip(s: string, max: number): string {
 
 /**
  * 内核流式事件 → 消息列表的折算逻辑。
- *
  * 单独成文件是为了可测：`usePi()` 依赖 Tauri IPC，单测里跑不起来；
  * 这里只做纯折算，测试不需要任何内核环境。
  */
@@ -83,39 +81,39 @@ export interface EventCtx {
   /** 会话级 token 用量（真实来自内核事件，非估算）。 */
   usage: UsageState
   /**
-   * G2：当前轮文件改动组的消息 id。同一轮连续的 edit/write 归并到一条消息；
+   * 当前轮文件改动组的消息 id。同一轮连续的 edit/write 归并到一条消息；
    * 轮次边界（agent_settled / 新 assistant 消息开始）置 null 重开组。
    */
   fileGroupId?: string | null
   /**
-   * G4：回放通道标记。journal 重放时置 true——此时 role=user 的 message_end
+   * 回放通道标记。journal 重放时置 true——此时 role=user 的 message_end
    * 要落成 user 气泡（实时通道里 pushUser 已乐观落过，再落就是重复气泡）。
    */
   replay?: boolean
   /**
-   * G5：plan 轮待确认计划。ChatView 在 plan 模式发送前置 `{ task }`，
+   * plan 轮待确认计划。ChatView 在 plan 模式发送前置 `{ task }`，
    * 该轮 assistant 回复落定（message_end）时解析出分步计划挂成计划卡，
    * 随即消费置 null——只对该轮生效，不会把普通回复误判成计划。
    */
   planPending?: { task: string } | null
   /**
-   * M5：本轮落定后扩展经 appendEntry 产出的延续问题（三条）。
+   * 本轮落定后扩展经 appendEntry 产出的延续问题（三条）。
    * 用 getter/setter 桥接 usePi 的 ref（同 planPending）；新推荐到达整体覆盖。
    */
   suggestions?: string[] | null
   /**
    * 工具名回填映射（callId → chip 消息 id）。`toolcall_start` 的 payload
-   * 普遍不带 `toolCall.name`（实测 0.87.x），chip 先以 TOOL_PENDING 占座；
+   * 普遍不带 `toolCall.name`（0.87.x），chip 先以 TOOL_PENDING 占座；
    * `toolcall_end` / `tool_execution_start` 带真实工具名到达时按 id 回填。
    * 可选：测试工厂不传时 applyEvent 会惰性创建，行为不变。
    */
   toolStartMap?: Map<string, string>
 }
 
-/** M5：扩展 agent-suggest 写入 journal 的 customType，两端同源。 */
+/** 扩展 agent-suggest 写入 journal 的 customType，两端同源。 */
 export const SUGGEST_CUSTOM_TYPE = 'pi_suggest'
 
-/** M5：从 entry_appended 事件里挑出推荐条目；不是推荐形状返回 null。 */
+/** 从 entry_appended 事件里挑出推荐条目；不是推荐形状返回 null。 */
 export function readSuggestions(rec: unknown): string[] | null {
   if (!rec || typeof rec !== 'object') return null
   const e = (rec as { entry?: unknown }).entry
@@ -131,8 +129,7 @@ export function readSuggestions(rec: unknown): string[] | null {
 
 /**
  * `toolcall_start` 未携带工具名时的 chip 占位。
- *
- * 不用事件类型字面量冒充工具名（用户看到 `toolcall_start` 只会困惑），
+ * 不用事件类型字面量冒充工具名，
  * 用一句中性描述说明「正在调用工具」，真名到达后原位回填。
  */
 export const TOOL_PENDING = t('调用工具')
@@ -190,17 +187,14 @@ export function extractUsage(value: unknown): PiUsage | null {
 
 /**
  * 把一条 `pi://event` 记录折算进消息列表。
- *
  * 就地修改 `ctx.messages`（调用方持有同一个数组，因此响应式照常工作）。
  * 只消费事件，不碰 `ctx.streaming` —— 那是 `usePi` 的职责。
- *
  * token 用量（真实数据，非估算）：
  * - `message_update.usage`：内核维护的**会话累计**，直接镜像到 `ctx.usage.last`。
  * - `message_end.message.usage`：该条 assistant 消息自身的用量，挂回对应消息。
  */
 /**
  * 把 provider 原始错误串转成人话。
- *
  * 内核的 errorMessage 形如 `OpenAI API error (429): {"code":"","message":"You've reached..."}`，
  * 直接展示是一坨 JSON；这里尝试解析内嵌 JSON 取 `message` 字段，失败则原样返回（截断）。
  * 纯函数，可单测。
@@ -259,8 +253,7 @@ function changeAlreadyRecorded(messages: PiMsg[], id: string): boolean {
 }
 
 /**
- * G2：把一次 edit/write 工具调用挂进消息流。
- *
+ * 把一次 edit/write 工具调用挂进消息流。
  * 归组规则：同一轮（未遇 agent_settled / 新 assistant 消息）的连续文件改动
  * 挂到同一条 assistant 消息下——一轮里的多次编辑是「一次工作」，逐条刷屏
  * 只会复刻用户抱怨过的「这么多 icon」。文本到来会把文件组切到正文消息上
@@ -296,7 +289,6 @@ function attachFileChange(
 
 /**
  * 把 start 时占座的工具 chip 回填成真实工具名。
- *
  * 匹配顺序：callId 命中 toolStartMap（精确，多工具并发也各归各）；
  * 兜底就近回填最近的占位 chip（end 事件不带 id 的内核变体）。
  * 找不到占座 chip 时静默跳过——单独到达的 end 不该凭空造 chip。
@@ -324,7 +316,6 @@ function backfillToolName(ctx: EventCtx, id: unknown, name: unknown): void {
 
 /**
  * 按调用 id 定位工具 chip 消息（从后往前，同 id 只属于一次调用）。
- *
  * 名字回填用的是 callId→msgId 映射，命中后即删除；参数与结果分属不同事件
  * （start / end 谁先到不确定），因此改用消息上的 toolCallId 定位，不依赖那份映射。
  */
@@ -338,7 +329,6 @@ function findToolChip(messages: PiMsg[], id: unknown): PiMsg | undefined {
 
 /**
  * 把工具入参摘要回填进对应 chip。
- *
  * 定位顺序：callId 精确命中；否则就近找**仍是占位名**的 chip。
  * 兜底只认 TOOL_PENDING——已被回填真名的 chip 说明它那次调用的参数已处理过，
  * 再把这次的参数挂上去就是张冠李戴（双通道 + 并发调用时最容易踩）。
@@ -356,8 +346,45 @@ function backfillToolArgs(ctx: EventCtx, id: unknown, args: unknown): void {
 }
 
 /**
+ * 团队调度信封摘取：team_id 从**原始入参对象**摘，run_id 从
+ * **原始 result.details** 摘——toolArgs/toolResult 是截断过的摘要串，
+ * 长任务文本会把 details 键切掉，从摘要里再解析必然丢。
+ * 与桥侧 piEventKind 的 toolTeamId/toolRunId 同一对口径，两处都摘
+ * （桥侧喂轨迹树，这里喂消息流），互不依赖。
+ */
+function backfillTeamRun(chip: PiMsg, args: unknown, result: unknown): void {
+  // toolcall_end 的 arguments 是 JSON 字符串（0.87.1 参数以 delta 流累积），
+  // tool_execution_start 的 args 是对象——两种形状都吃，解析失败就当没有。
+  let a: unknown = args
+  if (typeof a === 'string' && a.trim()) {
+    try {
+      a = JSON.parse(a)
+    } catch {
+      a = null
+    }
+  }
+  if (a && typeof a === 'object' && !Array.isArray(a)) {
+    const teamId = (a as Record<string, unknown>).team_id
+    if (typeof teamId === 'string' && teamId.trim()) chip.toolTeamId = teamId.trim()
+  }
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const det = (result as Record<string, unknown>).details
+    if (det && typeof det === 'object' && !Array.isArray(det)) {
+      const d = det as Record<string, unknown>
+      const runId = d.run_id
+      if (typeof runId === 'string' && runId.trim()) chip.toolRunId = runId.trim()
+      // 单团队兜底时入参不带 team_id（模型常只给 task），扩展把实际选中的 id
+      // 回写进 details——这里只做兜底，入参有值以入参为准（更早到达、不必等 end）。
+      if (!chip.toolTeamId) {
+        const teamId = d.team_id
+        if (typeof teamId === 'string' && teamId.trim()) chip.toolTeamId = teamId.trim()
+      }
+    }
+  }
+}
+
+/**
  * 从末尾往前找第一条仍在流式（`streaming === true`）的 assistant 消息。
- *
  * 正文聚合的锚点：一轮 LLM 响应在流式期间只对应这一条消息，工具 chip 与
  * 文件改动消息都没有 streaming 标记，因此会被自然跳过。
  */
@@ -378,11 +405,9 @@ function createStreamingAssistant(ctx: EventCtx, messages: PiMsg[]): PiMsg {
 
 /**
  * 正文锚点：续写「紧挨着的上一条」正文消息；中间夹了工具 chip 就另起一段。
- *
  * 不这样做，后到的收尾正文会挂回本轮开头那条消息上，整段正文被排到工具行
- * 之前（真实会话实测：820 字收尾答案落在 14 条工具行上方，末尾只剩工具行）。
- * 分段后每段留在自己的时间位置，回放顺序与真实发生顺序一致。
- *
+ * 之前，末尾只剩工具行。分段后每段留在自己的时间位置，回放顺序与真实
+ * 发生顺序一致。
  * 纯空白块不另起段：内核常在每次工具调用之间发 `"\n"` 正文块，按段落会得到
  * 一串空 md 块；有现成正文就并进去，没有就落一个空锚点（不留 undefined 文本）。
  */
@@ -424,7 +449,7 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
       const cur = textAnchor(ctx, messages, delta)
       if (!cur) return
       cur.text += delta
-      // G2：这条文本消息就是当前 assistant 消息（本轮 LLM 响应）的代表，
+      // 这条文本消息就是当前 assistant 消息（本轮 LLM 响应）的代表，
       // 后续同一响应内的工具改动挂到它下面，不另起一条。
       ctx.fileGroupId = cur.id
     } else if (e.type === 'text_end') {
@@ -455,7 +480,7 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
     } else if (e.type === 'thinking_start') {
       // 思考块开始：无信息量，锚点消息由后续 delta 到达时再建。
     } else if (e.type === 'toolcall_end') {
-      // G2：流式协议终点带完整入参（toolCall.arguments）——文件改动的第二数据源，
+      // 流式协议终点带完整入参（toolCall.arguments）——文件改动的第二数据源，
       // 与 tool_execution_start 按调用 id 去重，谁先到用谁。
       const tc = e.toolCall as { id?: unknown; name?: unknown; arguments?: unknown } | undefined
       if (tc) {
@@ -464,6 +489,9 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
         // dsh 的工具行是「工具名 · 参数摘要」，参数在这一刻才是完整的。
         backfillToolArgs(ctx, tc.id, tc.arguments)
         attachFileChange(ctx, tc.name, tc.arguments, tc.id)
+        // 派遣卡凭 team_id 订阅运行日志（此通道只有入参，run_id 等 end）。
+        const chip = findToolChip(ctx.messages, tc.id)
+        if (chip) backfillTeamRun(chip, tc.arguments, undefined)
       }
     } else if (e.type === 'toolcall_start') {
       // 只在 start 记一个名字 chip：start/delta/end 三态都记就是同一调用三行噪音。
@@ -496,12 +524,15 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
       messages.push({ id: ctx.nextId(), role: 'assistant', text: '', ts: Date.now(), tool: e.type })
     }
   } else if (eventType === 'tool_execution_start') {
-    // G2：agent 工具执行起点事件（agent-session 转发给 RPC 客户端），args 是完整入参。
+    // agent 工具执行起点事件（agent-session 转发给 RPC 客户端），args 是完整入参。
     const r = rec as { toolName?: unknown; args?: unknown; toolCallId?: unknown }
     // 该事件带 toolName：start 占座的 chip 在这里即可回填，不必等 toolcall_end。
     backfillToolName(ctx, r.toolCallId, r.toolName)
     backfillToolArgs(ctx, r.toolCallId, r.args)
     attachFileChange(ctx, r.toolName, r.args, r.toolCallId)
+    // team_dispatch 的入参在这一刻是对象，直接摘 team_id。
+    const startChip = findToolChip(messages, r.toolCallId)
+    if (startChip) backfillTeamRun(startChip, r.args, undefined)
   } else if (eventType === 'tool_execution_end') {
     // 实证 0.87.1 `core/extensions/types.d.ts`：ToolExecutionEndEvent 带
     // `{toolCallId, toolName, result, isError}`，且 rpc-mode 原样透传所有事件。
@@ -517,6 +548,8 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
     const summary = toolPayloadText(r.result)
     if (summary && !chip.toolResult) chip.toolResult = summary
     if (r.isError === true) chip.toolError = true
+    // run_id 只在结果的 details 里——派遣卡到这一刻才知道订阅哪次运行。
+    backfillTeamRun(chip, undefined, r.result)
   } else if (eventType === 'user_prompt') {
     // 用户文本在**发送时**就落 journal（prompt / follow_up / steer 都会落一条
     // `user_prompt`）：切会话、刷新、进程中断都能凭它还原气泡。只有回放需要它：
@@ -562,8 +595,7 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
     if (!msg || typeof msg !== 'object') return
     const m = msg as { role?: unknown; usage?: unknown; errorMessage?: unknown }
     if (m.role === 'user') {
-      // G4：回放时 user prompt 从 message_end 重建——journal 本就带原文
-      // （message_start/message_end 的 role=user 实证，含 content[0].text）。
+      // 回放时 user prompt 从 message_end 重建——journal 本就带原文
       // 实时通道不走这里：pushUser 已乐观落过，再落就是重复气泡。
       if (!ctx.replay) return
       const raw = extractText(msg)
@@ -613,7 +645,7 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
       const think = extractThinking(msg).trim()
       if (think) last.reasoning = think
     }
-    // G5：plan 轮落定——把该条 assistant 回复解析成分步计划卡。先于 usage 处理：
+    // plan 轮落定——把该条 assistant 回复解析成分步计划卡。先于 usage 处理：
     // 个别 provider 的 message_end 可能不带 usage，不能因此丢掉计划卡。
     if (ctx.planPending) {
       const { task } = ctx.planPending
@@ -653,20 +685,20 @@ export function applyEvent(ctx: EventCtx, rec: unknown): void {
       reportError(messages, t('模型请求最终失败：'), r.finalError, ctx.nextId)
     }
   } else if (eventType === 'entry_appended') {
-    // M5：扩展在 agent_before_settle 写的延续问题。只读 customType 匹配的条目，
+    // 扩展在 agent_before_settle 写的延续问题。只读 customType 匹配的条目，
     // 其余 entry_appended（消息/usage 回显）继续走 lifecycle，不落推荐。
     const items = readSuggestions(rec)
     if (items) ctx.suggestions = items
   } else if (eventType === 'agent_settled') {
     // 只有 agent_settled 表示「这一轮落定」；process_exit 只翻 usePi 的 streaming 开关，
     // 与内核侧保持一致的语义，不在这里顺手改消息状态。
-    // G6：收尾目标不能假设是 messages 末尾——流式中排队/插话会往末尾插 user 气泡。
+    // 收尾目标不能假设是 messages 末尾——流式中排队/插话会往末尾插 user 气泡。
     // 正文按工具调用切段后，一轮可能有多条 streaming 正文（首段在工具行上方、
     // 收尾段在下方）；只清最后一条会让前面的段永远挂着流式光标，所以整轮都清。
     for (const m of messages) {
       if (m.role === 'assistant' && m.streaming) m.streaming = false
     }
-    // G2：轮次落定，文件组关闭——下一轮的编辑从新消息开始，不并进上一轮。
+    // 轮次落定，文件组关闭——下一轮的编辑从新消息开始，不并进上一轮。
     ctx.fileGroupId = null
   }
 }
@@ -679,7 +711,7 @@ export function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(2)}M`
 }
 
-/** G6：消息队列快照（内核 queue_update 事件回推的双队列）。 */
+/** 消息队列快照（内核 queue_update 事件回推的双队列）。 */
 export interface QueueState {
   /** steer 队列：本轮工具调用跑完后、下次 LLM 调用前注入。 */
   steering: string[]
@@ -692,10 +724,10 @@ export function emptyQueueState(): QueueState {
 }
 
 /**
- * #69 M7：队列条目 = 内核快照的一个 (段, 序号) 坐标 + 下发全文。
+ * 队列条目 = 内核快照的一个 (段, 序号) 坐标 + 下发全文。
  * 正文带 buildPrompt 的引用/附件块（内核队列里存的就是下发全文），展示前
- * 要经 splitPromptBody 剥回用户原文——但**重发必须用原文**：clear+重发是
- * M7 的编排底座，二次 buildPrompt 会把标记块越裹越多。
+ * 要经 splitPromptBody 剥回用户原文——但**重发必须用原文**clear+重发是
+ * 的编排底座，二次 buildPrompt 会把标记块越裹越多。
  */
 export interface QueueEntry {
   seg: 'steer' | 'followup'
@@ -713,7 +745,7 @@ export function queueEntries(q: QueueState): QueueEntry[] {
   ]
 }
 
-/** #69 M7：队列变更指令（move/remove/edit）——快照纯函数的入参形状。 */
+/** 队列变更指令（move/remove/edit）——快照纯函数的入参形状。 */
 export type QueueMutation =
   | { kind: 'move'; from: number; to: number }
   | { kind: 'remove'; at: number }
@@ -723,7 +755,6 @@ export type QueueMutation =
  * 在快照副本上做一次变更，返回新快照（原对象不动——queue ref 是权威态，
  * 就地改会让「操作失败回滚」变成二次编排事故）。越界/空文本返回 null，
  * 调用方据此判无效操作不发命令。
- *
  * 段语义：跨段移动 = 类型转换（排队项拖进插话段就变成下次 LLM 前注入）。
  * 移动落点决定新段——落在哪条前面就跟哪条同段；落在整个列表末尾保持原段。
  * 重排后按各条段的归属重新切分快照（steer 数组保持相对序，followUp 同理），
@@ -768,7 +799,7 @@ export function mutateQueueSnapshot(
 }
 
 /**
- * G6：解析内核 `queue_update` 事件。队列 chip 以它为权威数据源——
+ * 解析内核 `queue_update` 事件。队列 chip 以它为权威数据源——
  * steer/follow_up 入队与消费时内核都会回推，前端不自己维护副账。
  * 形状非法返回 null（调用方保持原状，不污染）。
  */
@@ -791,7 +822,6 @@ export function fmtCost(n: number): string {
 
 /**
  * dsh 式统计行：把「这次会话干了什么、花了多少」压成一行小字。
- *
  * 段文案照抄 dsh 的 i18n 原文（`{turns} 轮 · {steps} 步` / `输入 … tok · 输出 … tok`
  * / `缓存命中 …%`），段间 ` | ` 分隔，**缺数据的段整段不渲染**——
  * dsh 的 `LLM 耗时` / `首 token 平均` / `tok/s` 要的是逐轮时间戳，

@@ -659,6 +659,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'gate_status',
     label: '执行守卫状态',
+    promptSnippet: '查看执行守卫拦截规则概况（黑名单/审批/受保护路径）',
     description: '查看 B1 执行守卫的拦截规则概况（灾难黑名单 / 风险需审批 / 受保护路径）',
     parameters: {
       type: 'object',

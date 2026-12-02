@@ -1,0 +1,47 @@
+/* 分段选择：板 design.css .seg 同款——外框胶囊槽，选中项 accent 实心。 */
+.app-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-field);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .seg-item:hover:not(:disabled):not(.on) {
+    color: var(--text);
+  }
+}
+
+.seg-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.seg-item.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}

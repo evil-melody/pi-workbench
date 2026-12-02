@@ -47,6 +47,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'skill_publish',
     label: '技能发布到市场',
+    promptSnippet: '把当前技能发布到共享技能池',
     description: '把当前技能发布到共享技能池，团队其它成员可 skill_pool_install 复用',
     parameters: {
       type: 'object',
@@ -84,6 +85,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'skill_pool_list',
     label: '列举技能池',
+    promptSnippet: '列出技能池中已发布的全部技能',
     description: '列出技能市场中已发布的全部技能',
     parameters: {
       type: 'object',
@@ -101,6 +103,7 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'skill_pool_install',
     label: '从技能池安装',
+    promptSnippet: '把技能池中的技能安装到当前项目 .pi/skills',
     description: '把技能池中的某个技能安装到当前项目的 .pi/skills，内核重启后自动枚举',
     parameters: {
       type: 'object',

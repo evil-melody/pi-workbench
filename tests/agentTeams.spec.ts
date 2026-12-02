@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import teamsExtension, { parseMemberOutput } from '../src-tauri/extensions/agent-teams'
+import teamsExtension, { drainSteer, parseMemberOutput, parsePlanJson } from '../src-tauri/extensions/agent-teams'
 import roleInjectExtension from '../src-tauri/extensions/role-inject'
 
 /**
@@ -164,7 +164,11 @@ describe('team_dispatch 后台派发', () => {
       const created = await call('team_create', { name: '后台队', members: ['e:alive'] })
       const started = Date.now()
       const res = await call('team_dispatch', { team_id: created.details.id, task: '做点事' })
-      expect(Date.now() - started).toBeLessThan(3000)
+      // 阈值 5s：这里只防「把整条轮询等待搬进 execute」。真正的异步判据是
+      // 下面的 not.toContain('run_end')——假 pi sleep 2s，同步等也要 2.2s，
+      // 3s 阈值在并行负载下被 spawn×2（hasPi 探测 + 成员子进程）顶穿过
+      // （2026-11-26 实测 3041ms flaky）。
+      expect(Date.now() - started).toBeLessThan(5000)
       expect(res.details.async).toBe(true)
       expect(res.details.run_id).toBeTruthy()
       const log = path.join(base, '.pi', 'teams', `${created.details.id}.jsonl`)
@@ -201,6 +205,94 @@ describe('team_dispatch 缺参与幂等', () => {
   })
 })
 
+describe('团队插话（steer 边界注入）', () => {
+  it('drain 只认本次 runId：别次运行的残留不吃，通配行（无 runId）吃', () => {
+    const dir = path.join(process.env.PI_CODING_AGENT_DIR!, '.pi', 'teams')
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 'crew-x.steer')
+    fs.writeFileSync(
+      file,
+      [
+        { runId: 'other-run', text: '上一次的残留' },
+        { runId: 'live-1', text: '本次修正' },
+        { text: '通配修正' },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join('\n') + '\n{"runId":"live-1","tex',
+    )
+    const got = drainSteer('crew-x', 'live-1')
+    expect(got).toEqual(['本次修正', '通配修正'])
+    // drain 即清空：同一条修正不会被下一个成员吃第二遍
+    expect(fs.existsSync(file)).toBe(false)
+    expect(drainSteer('crew-x', 'live-1')).toEqual([])
+  })
+
+  it('真实链路：插话在下一个成员开工时拼进提示词，并落 steer 事件行', async () => {
+    if (process.platform === 'win32') return
+    const base = process.env.PI_CODING_AGENT_DIR!
+    const dumpDir = path.join(base, 'dumps')
+    fs.mkdirSync(dumpDir, { recursive: true })
+    const bin = path.join(base, 'bin')
+    fs.mkdirSync(bin, { recursive: true })
+    // 假 pi：把 stdin 全文落盘成独立文件，再正常收口。每次调用 pid 不同 → 一份提示词一个文件。
+    fs.writeFileSync(
+      path.join(bin, 'pi'),
+      `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 1; exit 0; fi
+cat > "$PI_DUMP_DIR/in-$$"
+sleep 1
+echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"产出甲"}]}}'
+`,
+      { mode: 0o755 },
+    )
+    const oldPath = process.env.PATH
+    const oldDump = process.env.PI_DUMP_DIR
+    process.env.PI_DUMP_DIR = dumpDir
+    process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ''}`
+    try {
+      writeExpert('alive', '在岗专家')
+      writeExpert('alive2', '在岗专家二')
+      const created = await call('team_create', {
+        name: '插话队',
+        members: ['e:alive', 'e:alive2'],
+        strategy: 'sequential',
+      })
+      const id = created.details.id
+      const res = await call('team_dispatch', { team_id: id, task: '分两段做点事' })
+      const runId = res.details.run_id as string
+      // 抢在第一个成员开工前落修正：牵头拆解子进程正在跑（拆解不 drain），
+      // 第一个 runOne 才是注入点——这是「边界生效」的确定写法。
+      fs.writeFileSync(
+        path.join(base, '.pi', 'teams', `${id}.steer`),
+        JSON.stringify({ runId, text: '改成只做只读检查，不要动代码', at: Date.now() }) + '\n',
+      )
+      const log = path.join(base, '.pi', 'teams', `${id}.jsonl`)
+      for (let i = 0; i < 400 && !fs.readFileSync(log, 'utf8').includes('"type":"run_end"'); i++) {
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      const logText = fs.readFileSync(log, 'utf8')
+      expect(logText).toContain('"type":"run_end"')
+      // 修正进了日志：谁拿到、拿了什么，可追溯
+      expect(logText).toContain('"type":"steer"')
+      expect(logText).toContain('改成只做只读检查，不要动代码')
+      const dumps = fs
+        .readdirSync(dumpDir)
+        .map((f) => fs.readFileSync(path.join(dumpDir, f), 'utf8'))
+      // 恰好一名成员拿到，且拿到的那份是成员提示词（不是牵头拆解的）
+      const withSteer = dumps.filter((d) => d.includes('用户中途修正'))
+      expect(withSteer).toHaveLength(1)
+      expect(withSteer[0]).toContain('成员「')
+      expect(withSteer[0]).toContain('改成只做只读检查，不要动代码')
+      // 收口清残留：下一次运行不会被这条旧修正误伤
+      expect(fs.existsSync(path.join(base, '.pi', 'teams', `${id}.steer`))).toBe(false)
+    } finally {
+      process.env.PATH = oldPath
+      if (oldDump === undefined) delete process.env.PI_DUMP_DIR
+      else process.env.PI_DUMP_DIR = oldDump
+    }
+  })
+})
+
 describe('队长提示词', () => {
   it('代码小队队长拿到本仓真调度入口', () => {
     const base = process.env.PI_CODING_AGENT_DIR!
@@ -227,6 +319,180 @@ describe('队长提示词', () => {
     expect(ctx.systemPromptOptions.appendSystemPrompt).toContain('team_create')
     expect(ctx.systemPromptOptions.appendSystemPrompt).toContain('team_dispatch')
     expect(ctx.systemPromptOptions.appendSystemPrompt).toContain('没有 Agent 工具')
+  })
+})
+
+/**
+ * 牵头拆解表解析：只认成员键真实的子任务表，宁可空表回退广播也不要半截表。
+ */
+describe('parsePlanJson · 拆解表解析', () => {
+  const allowed = ['e:arch', 'e:dev']
+  it('裸数组 / 代码围栏 / 前后夹解释文字都能提出表', () => {
+    const bare = parsePlanJson('[{"member":"e:arch","sub_task":"出方案"}]', allowed)
+    expect(bare).toEqual([{ member: 'e:arch', sub_task: '出方案' }])
+    const fenced = parsePlanJson('```json\n[{"member":"e:dev","sub_task":"写实现"}]\n```', allowed)
+    expect(fenced).toEqual([{ member: 'e:dev', sub_task: '写实现' }])
+    const chatty = parsePlanJson('我拆好了：\n[{"member":"e:arch","sub_task":"A"},{"member":"e:dev","sub_task":"B"}]\n以上。', allowed)
+    expect(chatty.length).toBe(2)
+  })
+
+  it('成员写显示名时按 labelOf 反查回成员键', () => {
+    const got = parsePlanJson(
+      '[{"member":"架构师","sub_task":"出方案"}]',
+      allowed,
+      (m) => (m === 'e:arch' ? '架构师' : m),
+    )
+    expect(got).toEqual([{ member: 'e:arch', sub_task: '出方案' }])
+  })
+
+  it('假成员键丢弃、重复成员只留第一条、缺字段丢弃', () => {
+    const got = parsePlanJson(
+      '[{"member":"e:ghost","sub_task":"幽灵任务"},{"member":"e:arch","sub_task":"一"},{"member":"e:arch","sub_task":"二"},{"member":"e:dev"}]',
+      allowed,
+    )
+    expect(got).toEqual([
+      { member: 'e:arch', sub_task: '一' },
+    ])
+  })
+
+  it('非数组 / 不可解析 / 空表都回空数组（调用方据此降级广播）', () => {
+    expect(parsePlanJson('让我想想怎么分。', allowed)).toEqual([])
+    expect(parsePlanJson('{"member":"e:arch"}', allowed)).toEqual([])
+    expect(parsePlanJson('[]', allowed)).toEqual([])
+  })
+})
+
+describe('牵头拆解与差异化派发（真实子进程）', () => {
+  if (process.platform === 'win32') return
+
+  /**
+   * 装一个假 pi：plan 分支回预置应答行，成员分支回固定产出。
+   *
+   * 应答行整行走文件而不是 shell 拼接：`\"` 在 shell 双引号里会被剥掉，
+   * 拼出来的 JSON 是坏的（第一版踩坑：拆解永远 degraded，tokens 0）。
+   */
+  function installFakePi(base: string, planLine: string) {
+    const bin = path.join(base, 'bin')
+    fs.mkdirSync(bin, { recursive: true })
+    const planFile = path.join(bin, 'plan-response.jsonl')
+    fs.writeFileSync(planFile, planLine + '\n')
+    fs.writeFileSync(
+      path.join(bin, 'pi'),
+      `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 1; exit 0; fi
+p=$(cat)
+case "$p" in
+*"不要调用任何工具"*)
+  cat '${planFile}'
+  ;;
+*)
+  printf '%s\\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"成员产出"}],"stopReason":"stop","usage":{"totalTokens":50}}}'
+  ;;
+esac
+`,
+      { mode: 0o755 },
+    )
+    return bin
+  }
+
+  /** 组装假 pi 的拆解应答行：正文是 JSON 表（或散文）的单行 json 模式事件。 */
+  function planResponseLine(table: unknown): string {
+    return JSON.stringify({
+      type: 'message_end',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: typeof table === 'string' ? table : JSON.stringify(table) }],
+        stopReason: 'stop',
+        usage: { totalTokens: 120 },
+      },
+    })
+  }
+
+  async function waitRunEnd(log: string): Promise<string> {
+    for (let i = 0; i < 300 && !fs.readFileSync(log, 'utf8').includes('"type":"run_end"'); i++) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    return fs.readFileSync(log, 'utf8')
+  }
+
+  it('拆解成功：plan 落表，member_start 各带自己的子任务', async () => {
+    const base = process.env.PI_CODING_AGENT_DIR!
+    writeExpert('arch', '架构师')
+    writeExpert('dev', '实现者')
+    const created = await call('team_create', {
+      name: '拆解队',
+      members: ['e:arch', 'e:dev'],
+      strategy: 'sequential',
+    })
+    const oldPath = process.env.PATH
+    process.env.PATH = `${installFakePi(
+      base,
+      planResponseLine([
+        { member: 'e:arch', sub_task: '出架构方案' },
+        { member: 'e:dev', sub_task: '写实现' },
+      ]),
+    )}${path.delimiter}${oldPath ?? ''}`
+    try {
+      await call('team_dispatch', { team_id: created.details.id, task: '做一个轨迹面板' })
+      const log = path.join(base, '.pi', 'teams', `${created.details.id}.jsonl`)
+      const text = await waitRunEnd(log)
+      expect(text).toContain('"type":"plan"')
+      expect(text).toContain('出架构方案')
+      expect(text).toContain('写实现')
+      // 差异化派发：每个成员起跑前都带上了自己的子任务，而不是同文广播。
+      const starts = text
+        .split('\n')
+        .filter((l) => l.includes('"member_start"'))
+        .map((l) => JSON.parse(l))
+      expect(starts.map((e) => e.sub_task)).toEqual(['出架构方案', '写实现'])
+      expect(text).not.toContain('"degraded":true')
+    } finally {
+      process.env.PATH = oldPath
+    }
+  })
+
+  it('拆解不可解析：日志明写 degraded，成员回退整任务广播', async () => {
+    const base = process.env.PI_CODING_AGENT_DIR!
+    writeExpert('arch', '架构师')
+    writeExpert('dev', '实现者')
+    const created = await call('team_create', {
+      name: '降级队',
+      members: ['e:arch', 'e:dev'],
+      strategy: 'sequential',
+    })
+    const oldPath = process.env.PATH
+    process.env.PATH = `${installFakePi(base, planResponseLine('让我想想这个任务怎么分。'))}${path.delimiter}${oldPath ?? ''}`
+    try {
+      await call('team_dispatch', { team_id: created.details.id, task: '做个东西' })
+      const log = path.join(base, '.pi', 'teams', `${created.details.id}.jsonl`)
+      const text = await waitRunEnd(log)
+      expect(text).toContain('"type":"plan"')
+      expect(text).toContain('"degraded":true')
+      const starts = text
+        .split('\n')
+        .filter((l) => l.includes('"member_start"'))
+        .map((l) => JSON.parse(l))
+      expect(starts.every((e) => e.sub_task === undefined)).toBe(true)
+    } finally {
+      process.env.PATH = oldPath
+    }
+  })
+
+  it('单成员团队不拆解：plan 事件标 skipped，不起规划子进程', async () => {
+    const base = process.env.PI_CODING_AGENT_DIR!
+    writeExpert('solo', '独行侠')
+    const created = await call('team_create', { name: '单军队', members: ['e:solo'] })
+    const oldPath = process.env.PATH
+    process.env.PATH = `${installFakePi(base, planResponseLine([{ member: 'e:solo', sub_task: '不该被读到' }]))}${path.delimiter}${oldPath ?? ''}`
+    try {
+      await call('team_dispatch', { team_id: created.details.id, task: '小事' })
+      const log = path.join(base, '.pi', 'teams', `${created.details.id}.jsonl`)
+      const text = await waitRunEnd(log)
+      expect(text).toContain('"skipped":true')
+      expect(text).not.toContain('"items"')
+    } finally {
+      process.env.PATH = oldPath
+    }
   })
 })
 

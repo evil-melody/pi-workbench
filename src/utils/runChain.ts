@@ -3,7 +3,6 @@ import type { PiEventRow } from './piEventKind'
 
 /**
  * 运行链路模型：把 `pi://event` 事件流折算成「一次请求一条链路」。
- *
  * 归属只认桥侧信封（`runId` / `spanId` / `spanKind` / 起止时间），不按事件顺序猜。
  * 老事件没有信封时退化成「按轮次聚合」的降级链路，并在界面上标注，绝不假装完整。
  */
@@ -42,6 +41,12 @@ export interface RunStage {
   error?: string
   /** 代表这条环节原始事件（展开体）。 */
   raw?: string
+  /**
+   * 团队调度环节：`team_dispatch` / `team_replay` 的返回 `details.run_id` 与入参
+   * `team_id` 都在内核 `tool_execution_*` 事件里（json.md 实证形状），摘出来
+   * 让链路图能把该节点挂上成员叶子。缺任一即 undefined——不猜关联。
+   */
+  teamRun?: { teamId: string; runId: string }
 }
 
 export interface RunChain {
@@ -123,6 +128,20 @@ function modelSummary(rows: PiEventRow[]): string {
   return ''
 }
 
+/**
+ * 团队调度关联：入参 `team_id` 与返回 `result.details.run_id` 由折算层在
+ * payload 截断前摘成信封字段（`toolTeamId` / `toolRunId`），这里只搬运不解析。
+ * 缺任一即 undefined——从 content 文案里正则抠「运行 #xxxx」是猜，不收。
+ */
+function teamRunOf(
+  start: PiEventRow | undefined,
+  end: PiEventRow | undefined,
+): RunStage['teamRun'] {
+  const teamId = start?.toolTeamId ?? end?.toolTeamId ?? ''
+  const runId = end?.toolRunId ?? ''
+  return teamId && runId ? { teamId, runId } : undefined
+}
+
 function stageFromSpan(runId: string, kind: string, spanId: string, acc: SpanAcc, now: number): RunStage | null {
   const start = acc.start
   const end = acc.end
@@ -158,6 +177,7 @@ function stageFromSpan(runId: string, kind: string, spanId: string, acc: SpanAcc
       result: body,
       status: endedAt ? (failed ? 'failed' : 'ok') : failed ? 'failed' : 'run',
       error: failed ? text(out.error) || body || t('工具执行失败') : '',
+      teamRun: teamRunOf(start, end),
       raw: (end ?? start)?.payload,
     }
   }
@@ -196,7 +216,6 @@ function stageFromSpan(runId: string, kind: string, spanId: string, acc: SpanAcc
 
 /**
  * 轮次起始时间：取信封 `runStartedAt`（每条事件都有）的最小值。
- *
  * 不能只认 `run_start` 行：事件缓冲是定长环形，最早的 `run_start` 会被淘汰，
  * 一旦找不到起始行，整轮的排序键就会往后漂，图和相邻轮次跟着换位。
  */
@@ -460,7 +479,6 @@ const KEEP_KERNELS = 24
 
 /**
  * 链路图的数据源。
- *
  * 实时事件是定长环形缓冲，最旧的行会被淘汰；图如果每帧直接从缓冲重建，
  * `run_start` / `kernel_start` / 早期工具行滑出窗口时，节点会凭空消失、
  * 整张图变矮，下方内容一帧内整体上移。这里按事件对象增量累加，

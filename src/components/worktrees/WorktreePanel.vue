@@ -1,10 +1,8 @@
 <script setup lang="ts">
 /**
  * Worktree 工作区面板（会话内嵌）。
- *
  * 定位：并行 agent 的执行面属于「当前会话的工作环境」，不是一级页面——
- * 所以它挂在对话页的过程抽屉里，与轨迹 / 智能体 / 工作流同层。
- *
+ * 所以它挂在对话页的过程抽屉里，与轨迹 / 会话树 / 连接器同层。
  * 业界参照（Worktrunk / Claude Code --worktree / Paradev）：
  * - 分支名寻址：一张卡 = 一个分支 = 一个 worktree = 一个 agent 会话；
  * - 状态即一等信息：dirty / ahead / behind / 端口 / 最近提交直接铺在卡上；
@@ -507,14 +505,15 @@ watch(root, refresh)
       <article v-for="w in items" :key="w.branch" class="wtp-card" :class="{ main: w.is_main }">
         <div class="wtp-id">
           <span class="wtp-branch">{{ w.is_main ? '@' : '^' }} {{ w.branch }}</span>
-          <span v-if="w.is_main" class="wtp-badge dim">{{ t('主工作区') }}</span>
-          <span v-if="props.cwd && props.cwd === w.path" class="wtp-badge accent">
+          <!-- 状态徽标吃基座 .st 胶囊（与派遣卡同一口径），不另立本地色彩体系。 -->
+          <span v-if="w.is_main" class="st">{{ t('主工作区') }}</span>
+          <span v-if="props.cwd && props.cwd === w.path" class="st run">
             {{ t('当前会话') }}
           </span>
-          <span v-if="w.dirty" class="wtp-badge warn">{{ t('{n} 处改动', { n: w.dirty }) }}</span>
-          <span v-if="w.ahead" class="wtp-badge accent">↑{{ w.ahead }}</span>
-          <span v-if="w.behind" class="wtp-badge dim">↓{{ w.behind }}</span>
-          <span class="wtp-badge dim">{{ t('端口 {port}', { port: w.port }) }}</span>
+          <span v-if="w.dirty" class="st warn">{{ t('{n} 处改动', { n: w.dirty }) }}</span>
+          <span v-if="w.ahead" class="st run">↑{{ w.ahead }}</span>
+          <span v-if="w.behind" class="st">↓{{ w.behind }}</span>
+          <span class="st">{{ t('端口 {port}', { port: w.port }) }}</span>
         </div>
 
         <p class="wtp-meta" :title="w.path">

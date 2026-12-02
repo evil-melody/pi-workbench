@@ -13,15 +13,15 @@ export interface Project {
   config_revision_id?: string
   created_at?: number
   updated_at?: number
-  /// codebase-memory-mcp 为该目录生成的项目名。
+  // / codebase-memory-mcp 为该目录生成的项目名。
   codebase_project_name?: string
-  /// 索引节点数。
+  // / 索引节点数。
   codebase_nodes?: number
-  /// 索引边数。
+  // / 索引边数。
   codebase_edges?: number
-  /// 最近成功索引的时间戳。
+  // / 最近成功索引的时间戳。
   codebase_indexed_at?: number
-  /// 最近一次索引失败的错误文本。
+  // / 最近一次索引失败的错误文本。
   codebase_index_error?: string
 }
 
@@ -188,7 +188,6 @@ export function loadActiveProject() {
 
 /**
  * 切活动项目：落库 + 刷新共享状态。
- *
  * Sidebar 与 ChatView 都可能切项目，而 `/chat` 已经挂载时 `router.push('/chat')`
  * 不会重新挂载组件 —— 只改各自组件内的局部状态就会出现「侧栏高亮了，
  * 对话页还停在旧目录」。两边读同一个 ref，ChatView 用 watcher 跟着走。
@@ -270,7 +269,6 @@ export const PI_SESSION_ID = 'pi-workbench:default'
 
 /**
  * 代码库索引的共享 UI 状态。
- *
  * `codebaseIndexing` 只是「前端是否正在等后端索引」；真正的进度来自
  * `codebaseStatus`（后端落库的结果）。两者都放到模块级 ref，
  * ChatView（触发）和 ActivityPanel（展示）读同一份，避免状态分裂。
@@ -311,7 +309,6 @@ export async function refreshCodebaseStatus(id: string): Promise<CodebaseIndexSt
 
 /**
  * 把「项目 + 本次会话引用」编成一段前缀喂给内核。
- *
  * 之所以拼在 prompt 前面而不是改内核提示词模板：Pi 的 RPC 只接受
  * `type: prompt` 的文本，结构化上下文走同一条通道最稳——它能被完整记录、
  * 也能被用户看到，不会出现「内核悄悄吃了上下文但没人知道」的情况。

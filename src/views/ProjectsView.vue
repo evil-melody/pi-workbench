@@ -2,15 +2,13 @@
 import { t } from '@/i18n'
 /**
  * 项目主页 —— 卡片式项目列表与归档 / 绑定目录入口。
- *
  * 版式来源：本仓项目面板的既有版式规范
  * 与 styles.ts，仅把 React 实现换成 Vue。
- *
  * 与内核的接合点：
- *  - 品牌与内核保留 Pi，UI 版式 1:1。
- *  - 卡片右侧是「归档」，后端已补齐 project_archive / project_unarchive。
- *  - 卡片点击进入 /projects/:id 工作台（配置修订 / 计划项 / 资产 / 活动）。
- *  - 新建弹窗提供原生「选择目录」，避免手写路径出错。
+ * - 品牌与内核保留 Pi，UI 版式 1:1。
+ * - 卡片右侧是「归档」，后端已补齐 project_archive / project_unarchive。
+ * - 卡片点击进入 /projects/:id 工作台（配置修订 / 计划项 / 资产 / 活动）。
+ * - 新建弹窗提供原生「选择目录」，避免手写路径出错。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -106,7 +104,7 @@ function applyTemplate(id: string) {
 async function chooseDirectory() {
   dirError.value = ''
   pickingDir.value = true
-  // AUDIT-015①：裸 pickDirectory() 在系统选择器被吞时会把界面永久停在
+  // 裸 pickDirectory() 在系统选择器被吞时会把界面永久停在
   // 「正在选择…」；改用带 120s 超时 + 代际丢弃的 Guarded 版本。
   const { dir, timedOut } = await pickDirectoryGuarded()
   pickingDir.value = false
@@ -196,13 +194,17 @@ onMounted(refresh)
           <p>{{ t('让资料、技能与 AI 任务，在项目中有序协作。') }}</p>
         </div>
         <div class="wd-p-head-actions">
-          <AppSelect
-            v-model="status"
-            :options="[
-              { value: 'active', label: t('进行中') },
-              { value: 'archived', label: t('已归档') },
-            ]"
-          />
+          <!-- 裸下拉看不出筛的是什么——补可见标签，选项文案不动（断言锚点）。 -->
+          <label class="wd-p-filter">
+            <span>{{ t('状态') }}</span>
+            <AppSelect
+              v-model="status"
+              :options="[
+                { value: 'active', label: t('进行中') },
+                { value: 'archived', label: t('已归档') },
+              ]"
+            />
+          </label>
           <AppInput v-model="keyword" class="wd-p-search" :placeholder="t('搜索项目')" />
           <AppButton variant="primary" class="wd-p-create" @click="openCreate()">
             <AppIcon name="plus" :size="14" />
@@ -225,7 +227,7 @@ onMounted(refresh)
         </div>
       </div>
 
-      <!-- 列表与模板各收成一个容器：行之间用 hairline 分隔，不再每行一张卡。 -->
+      <!-- 列表与模板各收成一个容器，行间用 hairline 分隔。 -->
       <section v-if="visible.length" class="wd-p-panel">
         <header class="wd-p-panel-head">
           <h2>{{ status === 'active' ? t('我的项目') : t('已归档项目') }}</h2>

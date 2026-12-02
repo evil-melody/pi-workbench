@@ -226,6 +226,23 @@ pub fn restore(app: &tauri::AppHandle, id: &str, now: u64) -> Result<Entry, Stri
     Ok(entry)
 }
 
+/// 合并证据链：被 consolidation 并入的条目打 `merged:into=<胜者id>` 标签后软删。
+/// refined-not-overwritten——胜出条目原文不动，被并条目的去向可溯。
+pub fn mark_merged(app: &tauri::AppHandle, id: &str, into: &str, now: u64) -> Result<(), String> {
+    let entry = active(app)
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| "这条记忆不存在或已删除".to_string())?;
+    let mut tags = entry.tags.clone();
+    let marker = format!("merged:into={into}");
+    if !tags.iter().any(|t| t == &marker) {
+        tags.push(marker);
+    }
+    append_line(app, &json!({ "op": "update", "id": id, "ts": now, "tags": tags }))?;
+    soft_delete(app, id, now)?;
+    Ok(())
+}
+
 /// 到期硬失效：为超过撤销窗口的条目追加 `purge` 行，返回本次处理条数。
 pub fn purge_expired(app: &tauri::AppHandle, now: u64) -> usize {
     let expired: Vec<String> = pending(app)

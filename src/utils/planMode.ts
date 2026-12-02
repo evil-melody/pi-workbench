@@ -1,10 +1,8 @@
 /**
- * G5 Plan 模式（对齐 Cursor Plan mode / Claude Code 计划批准流）：
- *
+ * Plan 模式（对齐 Cursor Plan mode / Claude Code 计划批准流）：
  * 内核没有独立的 plan RPC，用 prompt 前缀注入实现——发送前把计划指令
  * 拼在最外（项目上下文之前），内核先输出分步计划、不调用工具；前端把
  * 该轮 assistant 回复解析成计划卡，用户点「开始执行」才发执行 prompt。
- *
  * 前缀置最外是有意的：`splitPromptBody`（usePi）按 `\n\n---\n\n` 切分时
  * 前缀落在被剥掉的上下文侧，回放的 user 气泡不会露出指令原文。
  */

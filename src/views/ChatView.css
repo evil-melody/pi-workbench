@@ -1,14 +1,6 @@
 /*
- * 对话页版式：一栏主内容（落地页 / 会话流） + 一条按需展开的过程抽屉。
- *
- * 这里**不再有**常驻的文件树、编辑器、终端、浏览器侧栏 ——
- * 那些是「进项目」之后的工具，归项目详情页（`/projects/:id`）。
- * 之前它们一起挤在对话两侧，把中间压成一条窄缝，看起来就不像个对话产品。
- */
-
-/*
- * 对话壳（ai-console.md §8）：主内容 + 常驻右列的 grid，右列有自己的宽度上限，
- * 收起时干净回到单轨。窄窗（<1076px）由 TraceDrawer.css 把右列转 overlay。
+ * 对话页版式：会话常驻中栏，过程页签展开为右侧面板。
+ * 窄窗放不下两栏，仍退回单栏独占（过程页签接管中栏）。
  */
 .chat {
   position: relative;
@@ -19,28 +11,20 @@
 }
 
 .chat.aside-open {
-  grid-template-columns: minmax(0, 1fr) var(--chat-aside);
+  grid-template-columns: minmax(0, 1fr) 380px;
 }
 
-/* 窄窗不再为右列留轨（与 TraceDrawer.css 的 overlay 断点同一个 1075px）。
-   断点 1075 = 侧栏 296 + 右列下限 380 + 中栏 400（参考仓中栏最小宽度）。 */
-@media (max-width: 1075px) {
+.chat.aside-open > .trace-drawer {
+  border-left: 1px solid var(--border-soft);
+}
+
+@media (max-width: 1100px) {
   .chat.aside-open {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* 右列在此宽度是浮层：让出面板宽度，顶栏动作与输入框不再压在面板下面。
-     只在「让位后中栏仍够读」的 852–1075 生效；≤851 面板整屏覆盖（TraceDrawer.css
-     同步宽度 100%），中栏保持原宽——851 以下侧栏已收图标轨 56，
-     56 + 380 + 16 + 中栏 400 = 852，再窄让位就把中栏挤废了。 */
-  .chat.aside-open .center {
-    padding-right: calc(var(--chat-aside) + var(--sp-4));
-  }
-}
-
-@media (max-width: 851px) {
-  .chat.aside-open .center {
-    padding-right: 0;
+  .chat.aside-open > .center {
+    display: none;
   }
 }
 
@@ -53,15 +37,19 @@
   background: transparent;
 }
 
-/* 非阻塞提示条：替代 alert()（Tauri 的 alert 会卡住 webview 且无法样式化） */
+/* 非阻塞提示条：替代 alert()（Tauri 的 alert 会卡住 webview 且无法样式化）。
+ * 通栏告警带：会话态贴 center 顶铺满整栏，内衬与顶栏同值（--sp-4，
+ * D-09 口径），描边只留底缘一条——它是窗口 chrome 的一带，不是内容区的卡片。 */
 .notice {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  margin: var(--sp-3) var(--chat-pad) 0;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
-  border-radius: var(--r);
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-radius: 0;
   background: var(--warn-soft);
   color: var(--text);
   font-size: var(--fs-sm);
@@ -97,9 +85,10 @@
 
 .chat-header {
   flex-shrink: 0;
+  position: relative;
   display: flex;
   align-items: center;
-  /* F22（P1-6）：单行。flex-wrap:wrap 是「两行 header」的直接来源——pill 一宽，
+  /* （P1-6）：单行。flex-wrap:wrap 是「两行 header」的直接来源——pill 一宽，
      控制组整组掉到第二行，头部白占 40px 且看起来像两个工具条。pill 内部本来就能
      收缩（min-width:0 + 省略号）， nowrap 下长项目名截断即可，控制组永不收缩。 */
   flex-wrap: nowrap;
@@ -112,10 +101,26 @@
 }
 
 /*
+ * macOS Overlay 标题栏下的顶栏拖拽层：铺满 header 的透明层携带
+ * data-tauri-drag-region，空白处按下即可抓窗；控件抬到它上层，
+ * 按钮点击不被拖拽抢走（Tauri drag.js：可点元素阻断拖拽）。
+ */
+.hdr-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.chat-header > *:not(.hdr-drag) {
+  position: relative;
+  z-index: 1;
+}
+
+/*
  * 上下文 pill：项目 / 角色 / 思考深度 / 模型 在宽窗下排成单行；
  * 窄窗下允许自身收缩（内部选择器截断省略号），不再把右侧控制组挤到屏外。
  * 之前用 margin-inline:auto 居中 + 子项 flex-shrink:0，窗口稍窄就整体溢出，
- * 表现为「顶部挤成一堆」且 轨迹 按钮点不到（即用户报的「点开没反应」）。
+ * 表现为「顶部挤成一堆」且 轨迹 按钮点不到。
  */
 .header-pill {
   display: flex;
@@ -148,8 +153,7 @@
 
 /* 内部选择器（WorkspacePicker / AppSelect）允许收缩，标签截断省略号 */
 .header-pill :deep(.ws-picker),
-.header-pill :deep(.mode-switcher),
-.header-pill :deep(.model-switcher) {
+.header-pill :deep(.mode-switcher) {
   min-width: 0;
 }
 
@@ -179,6 +183,44 @@
 
 /* 右侧控制组（轨迹 / 计划 / 会话迁移）：永不收缩，始终在屏内可点。
    胶囊改为贴内容宽后，由这里的 margin-left:auto 把控制组顶到右端。 */
+/* 中栏统一过程 tab 条：替代旧的三个直达键 + 抽屉六个页签两套重叠标签。 */
+.ct-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ct-tabs::-webkit-scrollbar { display: none; }
+
+.ct-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: var(--row-h);
+  min-height: var(--row-h);
+  flex: 0 0 auto;
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .ct-tab:hover { background: var(--bg-hover); color: var(--text); }
+}
+.ct-tab.on {
+  background: var(--bg-elev);
+  border-color: var(--border);
+  color: var(--accent);
+}
+/* 兼容旧断言：.td-tab.on 仍指向当前选中页签（中栏唯一入口）。 */
+.td-tab.on { color: var(--accent); }
+
 .chat-controls {
   display: flex;
   align-items: center;
@@ -187,16 +229,22 @@
   margin-left: auto;
 }
 
-/* 选择器在头部允许被压缩，长文案用省略号，不撑破 pill */
-.header-pill .mode-switcher,
-.header-pill .model-switcher {
-  min-width: 0;
+/* 顶栏「···」：与页签同高，复制品页签裁出后从这里跳转。 */
+.ct-more {
+  height: var(--row-h);
+  flex: 0 0 auto;
 }
 
-.header-pill .model-switcher .app-select {
-  min-width: 72px;
-  max-width: 180px;
-  width: auto;
+/* 菜单项右缘去处标注：告诉用户这项是跳走，不是就地打开。 */
+.ctx-menu-sub {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-micro);
+}
+
+/* 选择器在头部允许被压缩，长文案用省略号，不撑破 pill */
+.header-pill .mode-switcher {
+  min-width: 0;
 }
 
 .header-pill .mode-switcher .app-select {
@@ -205,96 +253,9 @@
   width: auto;
 }
 
-/*
- * 顶栏两级权重：
- * 轨迹是「开关」—— 当前状态要一眼看见，保留描边胶囊；
- * 压缩 / 导出 / 导入是「动作」—— 收成无描边文字按钮，hover 才浮起。
- * 五个同权胶囊并排时，用户分不清哪个在表示状态、哪个在触发操作。
- */
-.trace-toggle {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  /* 图标与文字间距 4（节奏值）；旧值 6 不在 4/8/12/16 这套里。 */
-  gap: var(--sp-1);
-  /* 声明 28 会被全局 button{min-height:--row-h} 顶回 36：直接写实际高度。 */
-  height: var(--row-h);
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  background: var(--bg-elev);
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .trace-toggle:hover {
-    border-color: var(--border-strong);
-    background: var(--bg-hover);
-    color: var(--text);
-}
-}
-
-/* 动作组：不画边框与底色，只保留与胶囊同高的点击区。 */
-.io-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: var(--row-h);
-  padding: 0 var(--sp-2);
-  border: 0;
-  border-radius: var(--r);
-  background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .io-btn:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text);
-}
-}
-
-.trace-toggle.on {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/*
- * 窄窗（<1180px）：操作组收成纯图标。title 已在每个按钮上，文字只是重复；
- * 单行 header 不换行的代价就是放不下时先丢文字、再丢 pill 里的项目名。
- */
-@media (max-width: 1180px) {
-  .trace-toggle,
-  .io-btn {
-    gap: 0;
-    /* 28×28 会被 min-height 拉成 28×36 的竖椭圆：图标态同样取 36 正圆。 */
-    width: var(--row-h);
-    height: var(--row-h);
-    padding: 0;
-    justify-content: center;
-  }
-
-  .trace-toggle > span,
-  .io-btn > span {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
-  /* 参考仓的窄屏收缩策略：控制组退化为图标（title 保留说明），
-     分隔点隐藏，把整行宽度让给工作区名；靠截断名字换空间不在选项里。 */
-  .chat-controls span {
-    display: none;
+  .header-pill {
+    flex: 0 1 auto;
   }
 }
 
@@ -343,7 +304,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* G6/#69 M7 队列 strip 本体已抽离到 components/chat/QueueStrip.css；
+/* / 队列 strip 本体已抽离到 components/chat/QueueStrip.css；
    这里只留编辑弹窗的错误行（弹窗归 ChatView 持有）。 */
 .queue-edit-err {
   margin: var(--sp-2) 0 0;
@@ -351,7 +312,7 @@
   color: var(--danger);
 }
 
-/* G6 插话按钮：与 attach 同族（无描边），只靠强调色表达「注入本轮」 */
+/* 插话按钮：与 attach 同族（无描边），只靠强调色表达「注入本轮」 */
 .steer {
   display: inline-flex;
   align-items: center;
@@ -375,21 +336,6 @@
 }
 }
 
-/* 会话迁移：导出 / 导入 一组紧凑按钮，样式并入顶部 .trace-toggle 组的公共选择器 */
-.io-group {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: var(--sp-2);
-}
-
-.io-note {
-  margin: var(--sp-2) var(--chat-pad) 0;
-  font-size: var(--fs-sm);
-  color: var(--text-dim);
-}
-
 .nokernel {
   margin: 0;
   padding: var(--sp-2) var(--chat-pad);
@@ -407,7 +353,7 @@
   font-size: var(--fs-xs);
 }
 
-/* G3 回滚确认弹窗：破坏性操作，警示文案用危险色，限制说明压一级。 */
+/* 回滚确认弹窗：破坏性操作，警示文案用危险色，限制说明压一级。 */
 .rewind-warn {
   margin: 0 0 8px;
   font-size: var(--fs-base);
@@ -426,7 +372,7 @@
   color: var(--text-faint);
 }
 
-/* #76 M3 回退确认的产物预览区：分类清单 + 文件名/归属轮两列 */
+/* 回退确认的产物预览区：分类清单 + 文件名/归属轮两列 */
 .rewind-preview-loading,
 .rewind-preview-empty {
   margin: 0 0 8px;
@@ -490,7 +436,7 @@
 
 /* ── Composer（一体浮卡：外框 / 内部控件形态统一在 ComposerShell.css） ── */
 .composer {
-  position: relative; /* M5 推荐浮层锚点：覆盖在输入框上方，不占消息列高度 */
+  position: relative; /* 推荐浮层锚点：覆盖在输入框上方，不占消息列高度 */
   z-index: 2; /* 浮层要盖住消息列，而不是被滚动区裁掉 */
   flex-shrink: 0;
   width: 100%;
@@ -529,24 +475,31 @@
 }
 
 /*
- * 本轮 agent 步骤「收据行」（F6）。
+ * 本轮 agent 步骤「收据行」。
  * 轨迹抽屉可以收起，但「agent 动没动」不能只有转圈 —— 这里把本轮工具调用
  * 聚合后摊在对话区，用户一眼就能判断是在读文件、跑命令还是卡在某一环。
- *
  * 形态从「一排 ⚡bash chip」改成一行聚合文本：同名合并计数 + 总步数 + 累计时长。
  * 同时去掉卡片描边和底色 —— 带边框的卡有自己的内衬，和 --chat-pad 的列边线互斥，
- * 三条对齐线必然错开（F2）；这里只留一条与正文同列的裸行。
+ * 三条对齐线必然错开；这里只留一条与正文同列的裸行。
  */
 .step-strip {
   display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
   width: 100%;
   /* 底部不再额外加 4：与排队条一样，离外壳只留 composer 的 8。 */
   padding: 0 var(--chat-pad);
   font-size: var(--fs-sm);
   color: var(--text-dim);
+}
+
+/* 那一行本体：chip 组靠左、总步数/时长靠右，仍是同一行基线。 */
+.step-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  width: 100%;
 }
 
 .step-groups {
@@ -597,12 +550,17 @@
   color: var(--text-dim);
 }
 
+/* 本轮 token 收据段：与步数/耗时同列靠右，mono + tabular-nums。 */
+.step-tok {
+  color: var(--text-dim);
+}
+
 .step-muted {
   color: var(--text-faint);
 }
 
 
-/* ── M10 拖拽遮罩 ─────────────────────────────────────────────
+/* ── 拖拽遮罩 ─────────────────────────────────────────────
  * 文件悬在窗口上方时盖住整个对话区：hairline 虚线 + 强调色提示，
  * 松手即落托盘。pointer-events:none —— 判定归 Tauri 原生通道，
  * 这层只负责「看得见」，不能拦住底下的交互。 */
@@ -630,4 +588,17 @@
   color: var(--accent);
   font-size: var(--fs-body);
   font-weight: 600;
+}
+
+/*
+ * 浅色会话列翻白（Codex 口径）：阅读区不靠灰底分区，靠留白与层级。
+ * 列白后 composer 的 --bg 灰带会切出一条接缝，透明让白列贯到底。
+ * 落地页 hero 态不在其列——灰地白浮卡是落地形态，保持。深色零改动。
+ */
+[data-theme='light'] .center:not(.hero) {
+  background: var(--bg-panel);
+}
+
+[data-theme='light'] .composer {
+  background: transparent;
 }

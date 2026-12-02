@@ -38,11 +38,9 @@ const flush = async () => {
 }
 
 const baseProps: any = {
-  calls: 0,
   state: { phase: 'idle', delivered: false, children: [] },
   running: false,
   messages: [],
-  sessionId: 'test-session',
   usage: null,
   turns: 0,
   steps: 0,

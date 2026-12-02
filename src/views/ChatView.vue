@@ -1,7 +1,5 @@
 <template>
   <div class="chat" :class="{ hero: showHero, 'aside-open': traceOpen }">
-      <!-- M10 拖拽遮罩：文件悬在窗口上方时整块中心区给出可落提示。
-           pointer-events:none —— 它只是提示层，拖放判定归 Tauri 原生通道。 -->
       <div v-if="dragOver" class="drop-veil" aria-hidden="true">
         <span class="drop-hint"><AppIcon name="download" :size="18" />{{ t('松开鼠标附加文件或图片') }}</span>
       </div>
@@ -10,11 +8,6 @@
         <AppIcon name="info" :size="13" />
         <span>{{ notice }}</span>
       </p>
-
-      <!--
-        落地页：选了工作目录**也留在这里**，直到真的发出第一条消息。
-        选完项目就把人扔进空会话里去，是这一页之前最刺眼的问题。
-      -->
       <ChatHero
         v-if="showHero"
         :projects="projects"
@@ -36,9 +29,8 @@
 
       <template v-else>
         <header class="chat-header">
-          <div class="header-pill">
-            <!-- 项目名与工作目录是同一件事：一个控件收口，头部不再排两段文本。
-                 角色 / 模式 / 模型与落地页一致下沉到输入框工具条，顶栏只留项目与动作。 -->
+          <div class="hdr-drag" data-tauri-drag-region aria-hidden="true" />
+          <div class="header-pill" data-osb-off>
             <WorkspacePicker
               :projects="projects"
               :cwd="cwd"
@@ -47,101 +39,56 @@
               @bind-directory="onBindDirectory"
             />
           </div>
-
           <div class="chat-controls">
-        <!-- 过程（会话树 / 轨迹 / 工作流 / 连接器）默认收起：主内容永远是对话本身 -->
+          <div class="ct-tabs" data-osb-off role="tablist" :aria-label="t('过程面板')">
           <AppButton
             variant="secondary"
-            class="trace-toggle"
-            :class="{ on: traceOpen }"
-            :title="traceOpen ? t('收起过程面板') : t('展开过程面板：会话树 / 轨迹 / 智能体 / 工作流 / 连接器')"
-            @click="traceOpen = !traceOpen"
+            class="ct-tab trace-toggle td-tab"
+            :class="{ on: traceOpen && drawerTab === 'activity' }"
+            :aria-selected="traceOpen && drawerTab === 'activity'"
+            :title="t('轨迹')"
+            @click="toggleDrawerTab('activity')"
           >
             <AppIcon name="activity" :size="14" />
             <span>{{ t('轨迹') }}</span>
             <i v-if="trackCalls" class="trace-badge">{{ trackCalls }}</i>
           </AppButton>
-
-          <!-- #100 会话树直达入口：Pi 的会话是一棵树，每次提问是一个节点，
-               可从任意用户消息分叉/回退。能力原本藏在抽屉页签里，顶栏给一条直达。 -->
-          <AppButton
-            variant="secondary"
-            class="tree-toggle"
-            :title="t('会话树：从任意用户消息分叉 / 回退')"
-            @click="openDrawerTab('tree')"
-          >
-            <AppIcon name="branch" :size="14" />
-            <span>{{ t('会话树') }}</span>
-          </AppButton>
-
-          <!-- 工作区（并行 agent 的 worktree）：属于当前会话的执行环境，
-               因此挂在对话页抽屉里做页签，不占一级菜单。 -->
-          <AppButton
-            variant="secondary"
-            class="wt-toggle"
-            :title="t('工作区：并行 agent 的 worktree（分支 / 端口 / 合并 / 派发）')"
-            @click="openWorktreePanel"
-          >
-            <AppIcon name="layers" :size="14" />
-            <span>{{ t('并行工作区') }}</span>
-          </AppButton>
-
-          <!-- 计划/问答模式不再占顶栏开关：收进输入框「+」菜单的模式行
-               （1:1 WorkBuddy），状态单一来源，chip 回显当前模式。 -->
-
-          <!-- #68 C2「历史提问」：顶栏入口，与右侧刻度条共用一份列表展开态。
-               WorkBuddy 把它排在控组第一位——导航先于迁移，顺序对齐。
-               「仅主窗口本地任务」：独立回放窗口（?replay= 深链）不出导航——
-               回放的是一份历史档案，在里面跳提问没有语义。 -->
-          <AppButton
-            v-if="!queryReplayActive"
-            variant="text"
-            class="io-btn prompts-btn"
-            :title="t('历史提问：跳转导航')"
-            :aria-expanded="promptListOpen"
-            @click="promptListOpen = !promptListOpen"
-          >
-            <AppIcon name="list" :size="13" />
-            <span>{{ t('历史提问') }}</span>
-          </AppButton>
-
-          <!-- 会话迁移：导出当前对话为 JSON / 导入历史会话。 -->
-          <div class="io-group" role="group" :aria-label="t('会话迁移')">
-            <!--
-              B3 压缩：内核原生 session.compact（长会话摘要回灌），压缩后上下文窗口
-              重新拿回空间；fork（分支）在会话树里，这里只放最常用的压缩。
-            -->
-            <AppButton variant="text" class="io-btn"
-              :disabled="compacting || streaming"
-              :title="t('压缩当前会话：把历史轮次摘要化，释放上下文窗口空间')"
-              @click="onCompact"
-            >
-              <AppIcon name="layers" :size="13" :class="{ spin: compacting }" />
-              <span>{{ compacting ? t('压缩中…') : t('压缩') }}</span>
-            </AppButton>
-            <AppButton variant="text" class="io-btn" :title="t('导出当前会话为 JSON 文件')" @click="onExport">
-              <AppIcon name="download" :size="13" />
-              <span>{{ t('导出') }}</span>
-            </AppButton>
-            <!-- §5.3 收口：dsh 的 session log 口径——给人读的逐轮纯文本转写，与 JSON 迁移导出并列。 -->
-            <AppButton variant="text" class="io-btn" :title="t('导出会话转写为可读文本')" @click="onExportLog">
-              <AppIcon name="doc" :size="13" />
-              <span>{{ t('转写') }}</span>
-            </AppButton>
-            <AppButton variant="text" class="io-btn" :title="t('从 JSON 文件导入会话')" @click="onImport">
-              <AppIcon name="upload" :size="13" />
-              <span>{{ t('导入') }}</span>
-            </AppButton>
           </div>
+          <AppButton
+            ref="moreBtnEl"
+            variant="icon"
+            class="ct-more"
+            :title="t('更多面板')"
+            :aria-label="t('更多面板')"
+            aria-haspopup="menu"
+            :aria-expanded="moreOpen"
+            @click.stop="openMoreMenu"
+          >
+            <AppIcon name="more-horizontal" :size="14" />
+          </AppButton>
         </div>
         </header>
-
-        <p v-if="ioNote" class="io-note" role="status">{{ ioNote }}</p>
+        <Teleport to="body">
+          <div v-if="moreOpen" ref="moreMenuEl" class="ctx-menu" :style="moreStyle" role="menu" @keydown="onMenuKeydown">
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="gotoTreeBranch">
+              <AppIcon name="branch" :size="14" />
+              <span>{{ t('会话分支') }}</span>
+            </AppButton>
+            <div class="ctx-menu-sep" />
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="gotoConnectors">
+              <AppIcon name="plug" :size="14" />
+              <span>{{ t('连接器') }}</span>
+              <span class="ctx-menu-sub">{{ t('能力中心') }}</span>
+            </AppButton>
+            <AppButton variant="menu-item" class="ctx-menu-item" role="menuitem" @click="gotoWorktree">
+              <AppIcon name="layers" :size="14" />
+              <span>{{ t('并行工作区') }}</span>
+              <span class="ctx-menu-sub">{{ t('项目工作台') }}</span>
+            </AppButton>
+          </div>
+        </Teleport>
 
         <p v-if="!IN_TAURI" class="nokernel">{{ t('浏览器模式：Pi 内核未接入，对话不可用。请运行') }}<code>npm run app:dev</code>{{ t('启动桌面 App。') }}</p>
-
-        <!-- #66 M8：MCP 加载进度——对话流顶部的临时条，由连接器握手态驱动，
-             全就绪后自毁，不落历史。 -->
         <McpProgressStrip />
 
         <MessageList
@@ -152,6 +99,9 @@
           :resending="resending"
           :artifacts="artifacts"
           :root="cwd"
+          :team-events="teamEvents"
+          :expert-names="expertNames"
+          :team-live="teamLive"
           @rewind="onRewindRequest"
           @edit-resend="onEditResend"
           @regen="onRegen"
@@ -160,49 +110,33 @@
           @quote-add="onQuoteAdd"
           @active-prompt="activePromptId = $event"
         />
-
-        <!-- #68 M6 提问导航刻度条：右侧竖条，一提问一刻度，当前更长更深；
-             hover / 顶栏「历史提问」展开列表；点刻度或列表项定位。
-             阈值（轮数/宽度）在组件内判，这里只喂数据面。 -->
         <PromptRail
           v-if="!queryReplayActive"
           :prompts="promptItems"
           :active-id="activePromptId"
           :host="centerEl"
-          v-model:open="promptListOpen"
           @jump="msgListEl?.scrollToPrompt($event)"
         />
 
-        <!--
-          本轮 agent 轨迹：抽屉可以收起，但步骤本身要看得见 ——
-          发出任务后如果只剩一个转圈，用户无从判断 agent 到底动没动。
-          F6：同名工具合并计数成一行「bash ×3 read ×1 · 共 9 步 42.6s」。
-        -->
         <div v-if="stepsVisible" class="step-strip" role="status">
-          <span class="step-groups">
-            <span v-for="g in stepGroups" :key="g.title" class="step-chip" :title="g.detail">
-              <span class="step-name">{{ g.title }}</span>
-              <span v-if="g.count > 1" class="step-count">×{{ g.count }}</span>
+          <div class="step-line">
+            <span class="step-groups">
+              <span v-for="g in stepGroups" :key="g.title" class="step-chip" :title="g.detail">
+                <span class="step-name">{{ g.title }}</span>
+                <span v-if="g.count > 1" class="step-count">×{{ g.count }}</span>
+              </span>
+              <span v-if="!stepGroups.length" class="step-muted">{{ t('等待内核上报步骤…') }}</span>
             </span>
-            <span v-if="!stepGroups.length" class="step-muted">{{ t('等待内核上报步骤…') }}</span>
-          </span>
-          <span class="step-times">
-            <span class="step-sum">{{ t('共 {0} 步', [stepTotal]) }}</span>
-            <span v-if="runSpanText" class="step-dur">{{ runSpanText }}</span>
-          </span>
+            <span class="step-times">
+              <span class="step-sum">{{ t('共 {0} 步', [stepTotal]) }}</span>
+              <span v-if="runSpanText" class="step-dur">{{ runSpanText }}</span>
+              <span v-if="stepTokensText" class="step-tok">{{ stepTokensText }}</span>
+            </span>
+          </div>
         </div>
 
-        <!--
-          B1 硬审批横幅：内核扩展拦截风险工具调用时在此等待用户批准。
-          不回应则扩展侧超时 fail-closed（安全优先）。
-        -->
         <ApprovalDialog />
 
-        <!--
-          G3 回滚确认：还原文件 + 重开会话，均无法在 App 内撤销，须显式确认。
-          #76 M3：打开即 checkpoint_preview（dry-run），把「对话+产物一起回退」
-          摊开——将还原（含归属轮）/ 将被删除（write 新建）/ 不在范围（bash）三类。
-        -->
         <AppModal :open="!!rewindTarget" :title="t('回到此处？')" size="md">
           <p class="rewind-warn">{{ t('将把第 {0} 轮起改动的文件还原到该轮之前，并重开会话到这条消息处。 之后的对话内容会被移除，', [rewindTarget?.turnSeq]) }}<strong>{{ t('此操作无法撤销') }}</strong>。
           </p>
@@ -239,7 +173,7 @@
           </template>
         </AppModal>
 
-        <!-- #69 M7：编辑排队项——只改正文，附件/引用标记块经 splitPromptBody→buildPrompt 原样带回 -->
+        <!-- 编辑排队项——只改正文，附件/引用标记块经 splitPromptBody→buildPrompt 原样带回 -->
         <AppModal :open="queueEditAt !== null" :title="t('编辑队列消息')" size="sm" @close="queueEditAt = null">
           <AppTextarea v-model="queueEditDraft" :rows="4" :auto-grow="true" :invalid="queueEditInvalid" />
           <p v-if="queueEditInvalid" class="queue-edit-err">{{ t('修改后的内容不能为空') }}</p>
@@ -252,17 +186,10 @@
         </AppModal>
 
         <form class="composer" @submit.prevent="submit">
-          <!--
-            G6 队列 strip：流式中的提交进内核 follow_up 队列（本轮完全结束后
-            自动执行）；插话（steer）在工具跑完、下次 LLM 调用前注入。
-            队列内容以内核 queue_update 回推为权威，前端不维护副账。
-            #69 M7：条目可拖拽重排（跨段拖 = 插话⇄排队类型转换），
-            键盘 ↑↓ 同语义，hover 出编辑/删除——变更走 clear+重发编排。
-            展示与拖拽瞬时态在 QueueStrip 组件内，这里只接变更事件。
-          -->
+          <!-- 队列 strip：流式中的提交进 follow_up 队列，插话在工具跑完后注入。 -->
           <QueueStrip :queue="queue" @op="runQueueOp" @edit-open="queueEditOpen" @clear="onClearQueue" />
 
-          <!-- M5：轮次落定后扩展产出的延续问题；填入不自动发，可换一批/关闭。 -->
+          <!-- 轮次落定后扩展产出的延续问题；填入不自动发，可换一批/关闭。 -->
           <SuggestChips
             :items="visibleSuggestions"
             @pick="pickSuggestion"
@@ -282,7 +209,7 @@
 
             <AppTextarea
               v-model="draft"
-              :placeholder="t('给 Pi 下达编码任务…（可附带图片或文件）')"
+              :placeholder="t('发消息给 Pi…')"
               :rows="1"
               auto-grow
               :max-rows="8"
@@ -291,7 +218,7 @@
 
             <template #left>
               <!-- 1:1 WorkBuddy 召唤形态：+ 号收 添加文件/模式/专家/技能/连接器/角色，
-                   附件按钮与独立的专家/角色触发器一并取消（状态双源是用户截图病灶）。 -->
+                   附件按钮与独立的专家/角色触发器一并取消。 -->
               <ComposerPlusMenu
                 :cwd="cwd"
                 :expert="expertQueue"
@@ -304,7 +231,7 @@
                 @update:team="teamQueue = $event"
                 @update:mode="workMode = $event"
               />
-              <!-- G6 插话：仅流式中且有草稿时出现，steer 注入当前轮。 -->
+              <!-- 插话：仅流式中且有草稿时出现，steer 注入当前轮。 -->
               <AppButton
                 v-if="streaming && (draft.trim() || pendingAttachments.length || pendingQuotes.length)"
                 type="button"
@@ -315,7 +242,7 @@
               >
                 <AppIcon name="zap" :size="14" />
               </AppButton>
-              <!-- 与落地页同一处：模型 / 思考档贴在输入框上，顶栏不再重复 -->
+              <!-- 模型 / 思考档贴在输入框上：模型切换写 default_model_id 并重启内核。 -->
               <div class="composer-meta">
                 <ModelSwitcher compact width="auto" />
                 <ModeSwitcher :model-value="thinkingLevel" width="auto" @update:model-value="setMode" />
@@ -323,8 +250,10 @@
             </template>
 
             <template #right>
-              <ComposerStatus class="composer-tools-status" :state="activity" :running="streaming" />
-              <!-- 发送 / 停止同一位置切换：运行中这个位置永远是停止。 -->
+              <ComposerStatus class="composer-tools-status" :state="activity" :running="streaming" :waiting="teamLive" />
+              <!-- 主轮次在跑：这个位置是停止（中止本轮）。
+                   团队在后台跑、主内核收口：发送钮改语义为「插话给团队」，
+                   旁边并存一枚停止钮——中途想停有落点，想修方向也有落点。 -->
               <AppButton
                 v-if="streaming"
                 type="button"
@@ -334,44 +263,53 @@
               >
                 <AppIcon name="stop" :size="14" />
               </AppButton>
-              <AppButton
-                v-else
-                type="submit"
-                variant="primary"
-                class="send"
-                :title="t('发送')"
-                :disabled="(!draft.trim() && pendingAttachments.length === 0 && pendingQuotes.length === 0) || !cwd"
-              >
-                <AppIcon name="send" :size="15" />
-              </AppButton>
+              <template v-else>
+                <AppButton
+                  v-if="teamLive"
+                  type="button"
+                  variant="icon"
+                  class="stop stop-side"
+                  :title="t('停止团队')"
+                  @click="onStopAll"
+                >
+                  <AppIcon name="stop" :size="14" />
+                </AppButton>
+                <AppButton
+                  type="submit"
+                  variant="primary"
+                  class="send"
+                  :title="teamLive ? t('插话给团队') : t('发送')"
+                  :disabled="(!draft.trim() && pendingAttachments.length === 0 && pendingQuotes.length === 0) || !cwd"
+                >
+                  <AppIcon name="send" :size="15" />
+                </AppButton>
+              </template>
             </template>
           </ComposerShell>
         </form>
       </template>
+
     </section>
 
-    <!--
-      文件树 / 终端 / 浏览器不再常驻这一页：它们是「进项目」之后的工具，
-      归项目详情页（`/projects/:id`）。对话页只留一条按需展开的过程抽屉。
-    -->
-    <!-- 抽屉不再绑死会话态：落地页也能开（深链 ?panel=worktree 从项目工作台过来
-         时消息为空，旧写法会把入口吞掉）。grid 右列按 traceOpen 分配，hero 不受影响。 -->
+    <!-- 过程面板是会话区的兄弟栏；窄窗下由 CSS 退回中栏独占。 -->
     <TraceDrawer
+      v-if="traceOpen"
       :open="traceOpen"
-      :calls="trackCalls"
       :state="activity"
       :running="streaming"
       :messages="messages"
-      :session-id="PI_SESSION_ID"
       :usage="usage.last"
       :turns="chatCounts.turns"
       :steps="chatCounts.steps"
-      :project-id="activeProjectId"
+      :team-events="teamEvents"
+      :team-live="teamLive"
+      :expert-names="expertNames"
+      :session-dispatch="dispatchRefs"
       :focus-tab="drawerTab"
       :root="cwd"
-      :cwd="cwd"
       @close="traceOpen = false"
-      @enter-worktree="enterWorktree"
+      @focus-tab="openDrawerTab"
+      @quote-add="onQuoteAdd"
     />
   </div>
 </template>
@@ -379,7 +317,10 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
-import { traceOpen, drawerTab, expertQueue } from '@/composables/useChatSession'
+import { traceOpen, drawerTab, expertQueue, pendingWorktree } from '@/composables/useChatSession'
+import { useCtxMenu } from '@/composables/useCtxMenu'
+import { focusFirstMenuItem, onMenuKeydown } from '@/composables/useMenuKeys'
+import { useArtifactRail } from '@/composables/useArtifactRail'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { open as pickFiles } from '@tauri-apps/plugin-dialog'
 import { useRoute, useRouter } from 'vue-router'
@@ -395,7 +336,7 @@ import TraceDrawer from '@/components/chat/TraceDrawer.vue'
 import ComposerPlusMenu from '@/components/chat/ComposerPlusMenu.vue'
 import QuoteChip from '@/components/chat/QuoteChip.vue'
 import type { WorkMode } from '@/utils/workMode'
-import { teamDispatchInstruction } from '@/utils/teamDispatch'
+import { resolveSendRoute, teamDispatchInstruction } from '@/utils/teamDispatch'
 import { expertsList } from '@/composables/useExperts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -404,11 +345,12 @@ import AppTextarea from '@/components/ui/AppTextarea.vue'
 import PromptRail from '@/components/chat/PromptRail.vue'
 import QueueStrip from '@/components/chat/QueueStrip.vue'
 import SuggestChips from '@/components/chat/SuggestChips.vue'
+import { describeIpcError } from '@/composables/useRuntime'
 import { IN_TAURI, usePi, buildPrompt, splitPromptBody, type PiAttachment, type PiQuote, type RewindPreview } from '@/composables/usePi'
 import { fmtCost, fmtTokens, queueEntries, type QueueMutation } from '@/composables/piEvents'
 import { useArtifacts } from '@/composables/useArtifacts'
 import { libraryArchiveSession, libraryCreate } from '@/composables/useLibrary'
-import { agentMemoryList, agentMemoryStore } from '@/composables/useAgentOps'
+import { agentMemoryList, agentMemoryStore, agentTeamCancelRun, agentTeamSteer } from '@/composables/useAgentOps'
 import { extractMemoryCandidates, dedupeCandidates } from '@/composables/useMemoryExtract'
 import { useActivity } from '@/composables/useActivity'
 import { PI_EVENTS, usePiEvents } from '@/composables/usePiEvents'
@@ -429,12 +371,6 @@ import {
   taskContextPreamble,
 } from '@/composables/useProject'
 import {
-  exportConversation,
-  exportConversationLog,
-  importConversation,
-  type ConvMessage,
-} from '@/composables/useConversationIO'
-import {
   activeReplayIndex,
   loadReplay,
   parseReplayQuery,
@@ -444,8 +380,10 @@ import { buildExecPrompt, withAskInstruction, withPlanInstruction } from '@/util
 import AttachmentTray from '@/components/chat/AttachmentTray.vue'
 import McpProgressStrip from '@/components/chat/McpProgressStrip.vue'
 import { useRunFocus } from '@/composables/useRunFocus'
+import { useTeamRunFeed } from '@/composables/useTeamRunFeed'
+import { groupTeamRuns, teamRunsSettled, teamRunStalled } from '@/utils/teamRunLog'
 import { listOf } from '@/utils/ipc'
-import { currentRunToolCalls } from '@/utils/runSteps'
+import { currentRunToolCalls, currentRunTokens } from '@/utils/runSteps'
 
 const { messages, streaming, usage, ensure, start, stop, send, noteUser, pushUser, pushSystem, rpc, abortTurn, suppressExitNotice, timeoutTick, beginTurn, rewindTurn, previewTurn, planPending, suggestions, queue, followUp, steerTurn, clearQueue, applyQueueOp } = usePi()
 
@@ -453,28 +391,67 @@ const cwd = ref('')
 /** 路由 query：独立回放窗口的 replay 段号 / cwd 从这里读（见 consumeReplayQuery）。 */
 const route = useRoute()
 const router = useRouter()
-/** 过程抽屉（会话树 / 轨迹 / 工作流 / 连接器）是否展开。会话级态，切页保留、新会话清。 */
+/** 过程抽屉（轨迹 / 会话树）是否展开。会话级态，切页保留、新会话清。 */
 // traceOpen / drawerTab / expertQueue 从 useChatSession 导入（见上方 import 区）。
+// 右栏段态与会话级 UI 态同寿命：切过程视图时文件段要让位。
+const { railSeg } = useArtifactRail()
 /**
- * 打开抽屉并强制落到指定页签（#100 抽离：顶栏「会话树」与「并行工作区」共用）。
- *
+ * 打开抽屉并强制落到指定页签。
  * 抽屉/页签是模块级会话态，深链进来时可能已停在同一页签且 open=true——
  * 同值赋值不触发 watch，抽屉会留在上一次的轨迹页签。制造一次边沿强制落位。
  */
 async function openDrawerTab(target: string) {
+  // 中栏页签都是「过程」的视图：点它 = 要看过程——文件段态先让位，
+  // 否则点击看起来没反应。复位放这里而非抽屉内：切页签会先关抽屉
+  // （组件卸载，内部 watcher 死亡），边沿跨不过卸载窗口。
+  railSeg.value = 'process'
   if (traceOpen.value) traceOpen.value = false
   drawerTab.value = undefined
   await nextTick()
   drawerTab.value = target
   traceOpen.value = true
 }
-function openWorktreePanel() {
-  void openDrawerTab('worktree')
+/** 中栏 tab 条：点当前页签收起抽屉，点别的页签切换内容（抽屉里不再有第二套页签）。 */
+function toggleDrawerTab(target: string) {
+  if (traceOpen.value && drawerTab.value === target) {
+    traceOpen.value = false
+    return
+  }
+  void openDrawerTab(target)
+}
+
+/*
+ * 顶栏「···」菜单（right-rail 板 ③）：会话树收编 = 本地切抽屉页签；
+ * 连接器 / 并行工作区是别处已有的复制品 = 链接过去，不在对话页重挂。
+ */
+const moreBtnEl = ref<InstanceType<typeof AppButton> | null>(null)
+const moreMenuEl = ref<HTMLElement | null>(null)
+const { open: moreOpen, style: moreStyle, openAt: openMoreAt, close: closeMore } = useCtxMenu(200)
+
+function openMoreMenu() {
+  // ref 挂 AppButton 上拿到的是实例代理，锚点取真实 DOM（ActivityPanel 同款坑）。
+  const el = moreBtnEl.value?.$el instanceof HTMLElement ? moreBtnEl.value.$el : null
+  if (!el) return
+  openMoreAt(el)
+  void nextTick(() => focusFirstMenuItem(moreMenuEl.value))
+}
+
+function gotoTreeBranch() {
+  closeMore()
+  void openDrawerTab('tree')
+}
+function gotoConnectors() {
+  closeMore()
+  void router.push({ path: '/capabilities', query: { tab: 'connector' } })
+}
+function gotoWorktree() {
+  closeMore()
+  const id = activeProjectId.value
+  void router.push(id ? { path: `/projects/${id}`, query: { tab: 'worktree' } } : { path: '/projects' })
 }
 
 /**
  * 把会话切进某个 worktree。
- *
  * Pi 的 cwd 在进程启动时固定、协议里没有 set_cwd，所以换工作区只能停内核重起；
  * 旧对话里全是主仓路径，换区必须清上下文，否则模型会照着旧路径改文件。
  */
@@ -492,78 +469,42 @@ async function enterWorktree(payload: { path: string; branch: string }) {
 const { focusSeq } = useRunFocus()
 const { state: activity, interrupt } = useActivity(messages, streaming)
 
-/** 会话迁移操作的瞬时提示（导出去向 / 导入结果 / 错误）。 */
-const ioNote = ref('')
-let ioTimer: ReturnType<typeof setTimeout> | null = null
-function flashIoNote(text: string) {
-  ioNote.value = text
-  if (ioTimer) clearTimeout(ioTimer)
-  ioTimer = setTimeout(() => (ioNote.value = ''), 3500)
-}
-
-/** 把前端 PiMsg 映射成可序列化会话消息（丢弃流式/用量等运行时态，保留附件引用）。 */
-function toConv(
-  messages: {
-    id: string
-    role: any
-    text: string
-    tool?: string
-    /** §5.12 起消息带本地时刻；导出映射成 `at`，转写与 JSON 都能画出时钟。 */
-    ts?: number
-    attachments?: { id: string; name: string; kind: 'image' | 'file'; path: string }[]
-  }[],
-): ConvMessage[] {
-  return messages.map((m) => ({
-    id: m.id,
-    role: m.role,
-    text: m.text,
-    tool: m.tool,
-    ...(typeof m.ts === 'number' ? { at: m.ts } : {}),
-    ...(m.attachments?.length ? { attachments: m.attachments } : {}),
-  }))
-}
-
-async function onExport() {
-  try {
-    const res = await exportConversation(toConv(messages.value), 'pi-workbench-conversation')
-    if (res === 'clipboard') flashIoNote(t('已复制到剪贴板（浏览器模式）'))
-    else if (res === 'cancelled') return
-    else flashIoNote(t('已导出到 {0}', [res]))
-  } catch (e: any) {
-    flashIoNote(t('导出失败：{0}', [e?.message ?? e]))
+/**
+ * 团队运行日志的唯一订阅点：从消息流聚合 (teamId, runId) 引用全集，
+ * events 单点轮询后同时下发派遣卡（MessageList）与轨迹树（RunGraph）。
+ * 坑：两处若各自起轮询，同一份磁盘日志收敛速度不同，同屏读数会互相矛盾。
+ */
+const dispatchRefs = computed(() => {
+  const out: { teamId: string; runId: string }[] = []
+  const seen = new Set<string>()
+  for (const m of messages.value) {
+    if (m.tool !== 'team_dispatch' && m.tool !== 'team_replay') continue
+    if (m.toolError || !m.toolTeamId || !m.toolRunId) continue
+    const k = `${m.toolTeamId}:${m.toolRunId}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push({ teamId: m.toolTeamId, runId: m.toolRunId })
   }
-}
+  return out
+})
+const teamEvents = useTeamRunFeed(dispatchRefs)
 
-/** §5.3 收口：可读文本转写（dsh session log 口径），落盘走同一个 conversation_export。 */
-async function onExportLog() {
-  try {
-    const res = await exportConversationLog(toConv(messages.value), 'pi-workbench-conversation')
-    if (res === 'clipboard') flashIoNote(t('已复制到剪贴板（浏览器模式）'))
-    else if (res === 'cancelled') return
-    else flashIoNote(t('已导出到 {0}', [res]))
-  } catch (e: any) {
-    flashIoNote(t('导出失败：{0}', [e?.message ?? e]))
-  }
-}
-
-async function onImport() {
-  try {
-    const imported = await importConversation()
-    messages.value = imported.map((m) => ({
-      id: m.id,
-      role: m.role,
-      text: m.text,
-      tool: m.tool,
-      // 导出带了 `at` 就回填 `ts`，界面时钟（§5.12）不丢。
-      ...(typeof m.at === 'number' ? { ts: m.at } : {}),
-      ...(m.attachments?.length ? { attachments: m.attachments } : {}),
-    }))
-    flashIoNote(t('已导入 {0} 条消息', [imported.length]))
-  } catch (e: any) {
-    if (e?.message === 'cancelled') return
-    flashIoNote(t('导入失败：{0}', [e?.message ?? e]))
-  }
-}
+/**
+ * 未收口的派遣运行（团队还在跑的那批）。扩展在 dispatch() 第一行**同步**写
+ * run_start 后才返回工具结果，所以 run_id 到手即意味着磁盘有行；缺行
+ * 按「还在启动」算（卡片同口径显示「正在启动…」），不据此判终结。
+ * 僵死 = 调度链已断，不是「还在跑」——推荐芯片不能被一次死运行永久压掉。
+ */
+const liveDispatchRefs = computed(() =>
+  dispatchRefs.value.filter((r) => {
+    const list = teamEvents.value[r.teamId]
+    if (!list?.length) return true
+    const run = groupTeamRuns(list).find((x) => x.runId === r.runId)
+    if (!run) return true
+    return !teamRunsSettled(run) && !teamRunStalled(run, Date.now())
+  }),
+)
+const teamLive = computed(() => liveDispatchRefs.value.length > 0)
 
 // 会话级事件流：轨迹面板与智能体浏览器共享一条订阅，避免重复消费同一事件。
 const piEvents = usePiEvents(300)
@@ -576,15 +517,14 @@ onMounted(() => {
       expertNames.value = Object.fromEntries(list.map((e) => [e.id, e.name]))
     })
     .catch(() => {})
-  // M10 拖拽上传：窗口级监听，hero 与会话态共用（落地页也要能拖文件进来）。
+  // 拖拽上传：窗口级监听，hero 与会话态共用（落地页也要能拖文件进来）。
   void initDragDrop()
-  // #69 M10 粘贴字节：同样窗口级——hero 与会话态共用一份判定与落盘。
+  // 粘贴字节：同样窗口级——hero 与会话态共用一份判定与落盘。
   window.addEventListener('paste', onPasteImage)
 })
 
 /**
  * 落地页 or 会话流。
- *
  * 判据只看「有没有消息」——**不看工作目录**。选完项目仍然停在落地页，
  * 用户按下回车、消息进列表之后才切到会话流（详见 `@/composables/chatStage`）。
  */
@@ -618,7 +558,7 @@ watch(
 )
 
 /**
- * G1 中断本轮：优先内核原生 `abort`（优雅中止，进程/会话树/上下文全保留）；
+ * 中断本轮：优先内核原生 `abort`（优雅中止，进程/会话树/上下文全保留）；
  * 仅当内核已无应答（abort 自身失败）才退回复古的 `pi_stop` 杀进程兜底，
  * 并抑制伴生的「内核进程已退出」系统消息——那是用户主动停的，不该报警。
  */
@@ -638,10 +578,27 @@ async function abort() {
   }
 }
 
+/**
+ * 停止键统一入口：主轮次在跑先中止本轮；团队有未收口运行，逐支写取消标记
+ * （扩展轮询到即 kill 成员子进程，已排队成员记「已取消」不再 spawn）。
+ * 两条通道互不排斥——一次点击把「眼前这轮」和「后台那批」都停下来。
+ */
+async function onStopAll() {
+  if (streaming.value) await abort()
+  const refs = liveDispatchRefs.value
+  if (!refs.length) return
+  relayRemaining.value = []
+  relayPrev.value = ''
+  await Promise.all(
+    refs.map((r) => agentTeamCancelRun(r.teamId, r.runId).catch(() => {})),
+  )
+  traceLog('team:cancel', refs.map((r) => `${r.teamId}:${r.runId}`).join(','))
+}
+
 const draft = ref('')
 
 /**
- * M5 推荐 chip：扩展在轮次落定后经 entry_appended 写入三条延续问题。
+ * 推荐 chip：扩展在轮次落定后经 entry_appended 写入三条延续问题。
  * 填入草稿不自动发——用户保留改写权；「换一批」本地轮转顺序（无源可换，
  * 不伪装成新生成）；关闭只藏当前批，下一条推荐到达自动复位。
  */
@@ -650,6 +607,10 @@ const suggestDismissed = ref(false)
 const visibleSuggestions = computed(() => {
   const items = suggestions.value
   if (!items.length || suggestDismissed.value) return []
+  // 团队还在跑就藏延续问题——成员没收口，「接下来问什么」是伪命题；
+  // run_end 后内核才发 entry_appended，suggestions 天然晚于卡片，这里补的是
+  // 「上一轮的 chip 挂着不消失」的窗口（本轮 dispatch 未落定）。
+  if (teamLive.value) return []
   const n = items.length
   const off = suggestOffset.value % n
   return [...items.slice(off), ...items.slice(0, off)]
@@ -667,13 +628,13 @@ function rotateSuggestions() {
 
 const projects = ref<{ id: string; name: string; path: string | null }[]>([])
 
-/** 首页「先选目录再发送」的暂存文本（见 `submitHero`）。 */
+/** 首页「没目录也先发」的暂存文本（见 `submitHero`）：工作区就位后由 `watch(cwd)` 补发。 */
 const pendingHero = ref('')
 /** 暂存的专家：目录选完补发时一起带上，不然「先选目录」会吞掉首页选的专家。 */
 const pendingHeroExperts = ref<string[]>([])
 /** 暂存的附件（含 webview src）：目录取消时原样放回托盘，不让人重拖一遍。 */
 const pendingHeroAtts = ref<PendingAttachment[]>([])
-/** 父级正在拉起目录选择器：只用于让 Hero 显示等待态。 */
+/** 父级正在为首页拉起目录：只用于让 Hero 显示等待态。 */
 const heroPicking = ref(false)
 /** 非阻塞提示：不再用 `alert()` 打断（Tauri 里会卡住整个 webview）。 */
 const notice = ref('')
@@ -737,7 +698,6 @@ function pushTrayAttachment(info: { path: string; name: string; size: number }) 
 
 /**
  * 把一个磁盘路径收进待发送托盘（选文件与拖拽共用同一条落盘路径）。
- *
  * 复制进托管目录：用户原文件可能被删/移动，落盘副本更稳。
  * 返回 true 表示已入托盘；失败时给可读原因并返回 false。
  */
@@ -753,10 +713,9 @@ async function addAttachmentPath(p: string): Promise<boolean> {
 }
 
 /**
- * #69 M10 粘贴字节：剪贴板图片没有磁盘路径，读成 base64 走
+ * 粘贴字节：剪贴板图片没有磁盘路径，读成 base64 走
  * `attachment_add_bytes` 落同一托管目录——托盘与回放分不出图是拖进来
  * 的还是粘进来的，不需要第二套渲染。
- *
  * 监听挂 window 而不是 hero/composer 两个 textarea：托盘状态本来就在这里，
  * 分开绑是重复代码；判定条件是「焦点在对话输入区 + 剪贴板里有图片」，
  * 纯文本粘贴不拦（走默认通道），其他页面的输入框粘贴不抢（target 不在
@@ -821,20 +780,18 @@ async function onAttach() {
 }
 
 /**
- * M10 拖拽上传：文件从系统拖进窗口 → 松手即入附件托盘。
- *
+ * 拖拽上传：文件从系统拖进窗口 → 松手即入附件托盘。
  * 走 Tauri 原生 drag-drop 通道（`getCurrentWebview().onDragDropEvent`）而不是
  * HTML5 drop 事件：webview 里 OS 文件拖拽根本不给 DataTransfer（只有文件名没有
  * 路径），原生通道直接给绝对路径列表，正好喂给 attachment_add。粘贴图片走
- * 窗口 paste 事件 + `attachment_add_bytes`（#69 收口，见 onPasteImage）。
- *
+ * 窗口 paste 事件 + `attachment_add_bytes`。
  * 监听只挂一次（onMounted 注册 / onUnmounted 摘除），drop 之外的事件类型
  * enter/over/leave 只翻转高亮态，不碰数据。
  */
 const dragOver = ref(false)
 let unlistenDrag: (() => void) | null = null
 /** 组件已卸载但监听还在路上：动态 import + onDragDropEvent 都是异步的，
- *  快速切路由时若不补这一刀，回调会在下一次挂载后重复触发（一次 drop 落两份附件）。 */
+ * 快速切路由时若不补这一刀，回调会在下一次挂载后重复触发（一次 drop 落两份附件）。 */
 let dragDisposed = false
 
 async function initDragDrop() {
@@ -882,8 +839,7 @@ function onQuoteAdd(payload: { text: string; note?: string; source?: string; kin
 const trackCalls = computed(() => piEvents.stats.value.calls)
 
 /**
- * 本轮 agent 步骤（F6：聚合为一行）。
- *
+ * 本轮 agent 步骤。
  * 轨迹抽屉默认是收起的，但「agent 现在在干什么」不该藏起来 —— 用户要的是
  * 对话区就能看见轨迹。之前是一排重复的 `⚡bash` chip（同名各占一格、只留最近
  * 4 条），信息密度低又跨轮串台；现在按「最后一次 turn_start 之后」取本轮工具
@@ -916,6 +872,17 @@ const runSpanText = computed(() => {
 
 const stepsVisible = computed(() => streaming.value || stepTotal.value > 0)
 
+/**
+ * 本轮 token 收据段：
+ * 与 chips/步数同一行，口径按 runId 切本轮、累加 message_end 的 usageReport。
+ * provider 不回 usage 或事件没信封时为 0——整段隐藏，不画「0 tokens」假数字。
+ */
+const stepTokensText = computed(() => {
+  const n = currentRunTokens(piEvents.events.value)
+  if (!n) return ''
+  return n >= 10_000 ? `${(n / 1000).toFixed(1)}k tokens` : `${n} tokens`
+})
+
 const { byMessage: artifacts, scan: scanArtifacts, auto: autoArtifacts } = useArtifacts(cwd)
 
 /* ── 会话产物自动归档 ────────────────────────────────────────
@@ -927,6 +894,13 @@ function localDate(): string {
   const d = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 临时工作区名的时间戳：MM-DD HH:mm，同分钟连点也不影响（项目 id 才是唯一键）。 */
+function formatStamp(at: number): string {
+  const d = new Date(at)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 async function archiveArtifacts() {
@@ -995,7 +969,6 @@ let stopArtifacts: (() => void) | null = null
 
 /**
  * 载入项目清单与活动项目。
- *
  * 顺序不能反：活动项目一变就会触发下面的 watcher，而 watcher 要在本地清单里
  * 查这个项目的目录 —— 清单还没就位的话，它只能当「查不到」处理。
  */
@@ -1014,7 +987,6 @@ async function setActiveProject(id: string) {
 
 /**
  * 活动项目 → 工作目录。
- *
  * 没有目录的项目**不能静默成功** —— 那正是「换了项目但界面毫无反应」的来源：
  * 直接拉起目录选择器给它绑一个，用户点一下就有了下一条可走的路。
  */
@@ -1086,25 +1058,26 @@ async function onPickDirectory(dir: string) {
 
 /**
  * 首页发送。
- *
- * 未绑定工作目录时**不拦着用户打字**：把这句话先记下来，拉起目录选择器，
- * 选完目录登记成项目，`watch(cwd)` 里把这句补发出去。
+ * 未绑定工作目录时**不拦着用户打字，也不再弹目录选择器**把这句话先记下来，
+ * 自动创建一个临时工作区（`workspace_scratch_create`）并登记成项目激活，
+ * `watch(cwd)` 里把这句补发出去——任务立即跑起来、产物有落点，形态对齐参考图。
+ * 手动选目录的入口（WorkspacePicker / 「选择本地目录」）原样保留，自动创建只是默认路。
  * 这段编排必须放在本组件 —— 首页 Hero 在 `cwd` 一旦就位就会卸载，
- * 它自己没有机会「选完再发」。
+ * 它自己没有机会「建完再发」。
  */
 async function submitHero(text: string) {
   // 专家是持续选择：与 WorkBuddy 一致，选中后每条消息都带同一身份，直到用户移除 chip。
   const experts = expertQueue.value.slice()
-  // #66 M10：附件托盘状态一直在父级，「只拖图不写字」也从这里下发。
+  // 附件托盘状态一直在父级，「只拖图不写字」也从这里下发。
   const atts = attachmentsPayload()
   if (!text.trim() && !atts.length) return
   if (!cwd.value) {
     pendingHero.value = text
     pendingHeroExperts.value = experts
-    // 暂存完整对象（含 webview src）：目录取消时能原样放回托盘。
+    // 暂存完整对象（含 webview src）：创建失败时能原样放回托盘。
     pendingHeroAtts.value = pendingAttachments.value.slice()
     pendingAttachments.value = []
-    await pickHeroDirectory()
+    await createScratchWorkspace()
     return
   }
   pendingAttachments.value = []
@@ -1112,8 +1085,40 @@ async function submitHero(text: string) {
 }
 
 /**
- * 目录选择取消/超时：暂存的专家放回 picker（文本本来就还留在 hero 草稿里）。
- * 取消不该让用户白选一次专家——它和草稿是同一轮未发送的输入。
+ * 无项目/目录时自动开工作区：建目录 → 登记为项目 → 激活。
+ * 之后的一切走现成编排：`watch(cwd)` 在内核重启后消费 pendingHero（文本、
+ * 专家、附件一起补发），产物扫描（useArtifacts，root=cwd）天然可用。
+ * 不设超时护栏：`workspace_scratch_create` 是 async 命令（线程池执行），
+ * 没有原生选择器那种「永不返回」的挂死面，与兄弟函数 `onPickDirectory` 同纪律。
+ * 失败不静默——退回还原现场（暂存清空、附件回托盘），并把原因原样亮出来；
+ * 草稿语义在 ChatHero：无 cwd 时不清空输入框，用户可以直接重发。
+ */
+async function createScratchWorkspace() {
+  if (heroPicking.value) return
+  heroPicking.value = true
+  try {
+    const dir = await invoke<string>('workspace_scratch_create')
+    const name = t('临时工作区 {0}', [formatStamp(Date.now())])
+    const snapshot = await createProject(name, t('首页未选择项目时自动创建'), undefined, dir)
+    const p = {
+      id: snapshot.project.id,
+      name: snapshot.project.name,
+      path: snapshot.project.path || dir,
+    }
+    if (!projects.value.some((x) => x.id === p.id)) projects.value.push(p)
+    await setActiveProject(p.id)
+    warn(t('已自动创建临时工作区，产物会落在这里。'))
+  } catch (e) {
+    restorePendingHero()
+    warn(t('自动创建工作区失败：{0}', [String(e)]))
+  } finally {
+    heroPicking.value = false
+  }
+}
+
+/**
+ * 未发出的暂存还原：目录选择取消/超时，或 自动创建工作区失败（文本本来就还留在
+ * hero 草稿里）。取消不该让用户白选一次专家——它和草稿是同一轮未发送的输入。
  */
 function restorePendingHero() {
   pendingHero.value = ''
@@ -1129,12 +1134,11 @@ function restorePendingHero() {
 }
 
 /**
- * 父级侧的目录选择：Hero 靠 `busy` 显示「正在选择…」。
- *
- * `bindProjectId` 有值 = 给这个已有项目补绑目录（项目本来就没有目录），
- * 没值 = 新建一个「本地目录」项目。两条路共用同一套超时/取消兜底。
+ * 给已有项目补绑目录（原生选择器）： 之后，首页「没目录直接发」改走
+ * `createScratchWorkspace` 自动创建，这里只剩「项目存在但缺目录」的兜底路
+ * （`syncCwdFromActive` 调用）。新建项目的目录入口在 WorkspacePicker「选择本地目录…」。
  */
-async function pickHeroDirectory(bindProjectId?: string) {
+async function pickHeroDirectory(bindProjectId: string) {
   if (heroPicking.value) return
   heroPicking.value = true
   try {
@@ -1149,11 +1153,7 @@ async function pickHeroDirectory(bindProjectId?: string) {
       warn(t('没有选择工作目录。'))
       return
     }
-    if (bindProjectId) {
-      await onBindDirectory({ id: bindProjectId, dir })
-      return
-    }
-    await onPickDirectory(dir)
+    await onBindDirectory({ id: bindProjectId, dir })
   } finally {
     heroPicking.value = false
   }
@@ -1166,7 +1166,7 @@ async function pickHeroDirectory(bindProjectId?: string) {
  * 取消/中断时清空队列，避免停了之后还自动续跑。
  */
 /** 本轮绑定的专家团（0/1 项）：chip 持续展示，发送时转成 team_dispatch 工具指令。
- *  以前点团队把命令塞进输入框，用户看见一串内部 id（用户截图病灶）。 */
+ * 以前点团队把命令塞进输入框，用户看见一串内部 id。 */
 const teamQueue = ref<string[]>([])
 const relayRemaining = ref<string[]>([])
 const relayPrev = ref('')
@@ -1209,6 +1209,27 @@ watch(streaming, (on) => {
   if (!on) void runRelay()
 })
 
+/**
+ * 团队派遣看门狗：指令发了 ≠ 派遣成了。
+ * 实证 ：牵头模型把 team_dispatch 当 MCP 接口去找（mcp_list_tools
+ * 返回空后就放弃），整轮零工具调用落定，用户只看到一句「未能执行调度」——
+ * 团队没了。轮次落定时扫本轮消息，缺 team_dispatch 调用就落系统消息，
+ * 把「没派出去」说明白，不让静默失败伪装成正常回复。
+ */
+const dispatchWatch = ref<{ teamId: string; fromIndex: number } | null>(null)
+watch(streaming, (on) => {
+  if (on) return
+  const w = dispatchWatch.value
+  if (!w) return
+  dispatchWatch.value = null
+  // 用户主动中断不算派遣失败：中断收据已经在别处落，这条系统消息是噪音
+  if (abortedTurn.value) return
+  const tail = messages.value.slice(w.fromIndex)
+  if (!tail.some((m) => m.tool === 'team_dispatch')) {
+    pushSystem(t('团队派遣未执行：本轮没有出现 team_dispatch 调用。直接重发本条消息即可再试；反复发生请换更强的牵头模型。'))
+  }
+})
+
 // 运行落定才归档：回放/初始化时 streaming 一直是 false，不会误触发。
 watch(streaming, (on) => {
   if (on) {
@@ -1247,11 +1268,16 @@ async function dispatchToPi(
   experts?: string[],
   quotes?: PiQuote[],
 ) {
-  const [firstExpert, ...restExperts] = experts ?? []
+  // 三态分道：不带 = 纯文本；带专家 = 挂载 + 接力；带专家团 = team_dispatch。
+  // 团队优先于专家——route 是 team 时 firstExpert 恒 undefined，专家身份不下发，
+  // 否则策略白名单会把牵头的 team_dispatch 工具裁掉（「团队没了」根因）。
+  const teamId = teamQueue.value[0] ?? ''
+  const route = resolveSendRoute(experts ?? [], teamId)
+  const [firstExpert, ...restExperts] = route.kind === 'expert' ? experts ?? [] : []
   relayRemaining.value = restExperts
   relayPrev.value = firstExpert ?? ''
-  traceLog('dispatch', text.slice(0, 50))
-  // 记下本轮原文：超时收口后放回输入框（超时不是取消，不能让用户重打一遍）。
+  traceLog(`dispatch:${route.kind}`, text.slice(0, 50))
+  // 记下本轮原文：超时收口后放回输入框。
   lastDispatch.value = { text, attachments: attachments ?? [], quotes: quotes ?? [] }
   // 乐观 UI：用户消息**先**落列表、落地页立刻切走。前缀收集是锦上添花，
   // 它若挂起（invoke 遇主线程被堵可能永不返回），绝不能挡住「消息至少看得见」——
@@ -1266,7 +1292,7 @@ async function dispatchToPi(
   const rawPreamble = await withTimeout(taskContextPreamble(), 3_500, '').catch(() => '')
   const { preamble } = trimPreamble(rawPreamble)
   const body = preamble ? `${preamble}\n\n---\n\n${text}` : text
-  // G5/G7：工作模式前缀拼在最外（preamble 之前，回放时被 `---` 切分剥掉）。
+  // /：工作模式前缀拼在最外（preamble 之前，回放时被 `---` 切分剥掉）。
   // plan 挂待确认计划，该轮 assistant 回复落定时解析成计划卡；ask 只出不做。
   // 注意 user 气泡仍显示原文（pushUser 在上面已用 text 落过），不露指令。
   const finalBody =
@@ -1278,10 +1304,11 @@ async function dispatchToPi(
   // 团队绑定：指令让模型调 team_dispatch 工具（立即返回运行号，成员后台跑）。
   // 不能拼 `/team dispatch` 命令——命令通道不产 agent 事件，前端等 settled 会卡 180s。
   // 与模式前缀同理——user 气泡已是原文，这里只改下发体。
-  const teamId = teamQueue.value[0] ?? ''
-  const dispatchBody = teamDispatchInstruction(teamId, finalBody)
+  const dispatchBody = route.kind === 'team' ? teamDispatchInstruction(route.teamId, finalBody) : finalBody
+  // 看门狗装弹：记下本轮起点，落定时查 team_dispatch 是否真被调用
+  if (route.kind === 'team') dispatchWatch.value = { teamId: route.teamId, fromIndex: messages.value.length }
   if (workMode.value === 'plan') planPending.value = { task: text }
-  // G3：开轮快照（Rust 记会话树叶子 + 打 marker），seq 挂到刚 push 的 user 消息上。
+  // 开轮快照（Rust 记会话树叶子 + 打 marker），seq 挂到刚 push 的 user 消息上。
   // 失败不阻断发送——少一次回滚机会可以忍，消息发不出去不能忍。
   const turnSeq = await beginTurn(text)
   const userMsg = messages.value[messages.value.length - 1]
@@ -1353,7 +1380,7 @@ watch(timeoutTick, async () => {
 })
 
 /**
- * G3「回到此处」：确认后还原该轮 edit/write 改过的文件 + fork 会话树到该
+ * 「回到此处」：确认后还原该轮 edit/write 改过的文件 + fork 会话树到该
  * prompt 之前，前端消息列表从该条 user 消息起截断（prompt 重新可编辑/重发）。
  * 边界：bash 产生的变更不在快照范围（对齐 Claude Code checkpoint 明示限制），
  * 确认框与结果消息里都要写清楚。
@@ -1362,16 +1389,13 @@ const rewinding = ref(false)
 const rewindTarget = ref<{ id: string; turnSeq: number; text: string } | null>(null)
 
 /**
- * #68 M6 提问导航刻度条的数据面：messages 里 user 行的投影（id/text/ts）。
- *
+ * 提问导航刻度条的数据面：messages 里 user 行的投影（id/text/ts）。
  * 显示与否不归这里——轮数阈值与容器宽度阈值在 PromptRail 内判；
  * 当前位置（activePromptId）由 MessageList 滚动折算上报，这里只中转。
- * 顶栏「历史提问」（C2）经 promptListOpen 驱动同一份列表的展开。
  */
 const centerEl = ref<HTMLElement | null>(null)
 const msgListEl = ref<InstanceType<typeof MessageList> | null>(null)
 const activePromptId = ref<string | null>(null)
-const promptListOpen = ref(false)
 const promptItems = computed(() =>
   messages.value
     .filter((m) => m.role === 'user')
@@ -1385,7 +1409,7 @@ function onRewindRequest(msg: { id: string; turnSeq?: number; text: string }) {
 }
 
 /*
- * #76 M3：确认框打开即 dry-run 预览（checkpoint_preview 只读不落盘）。
+ * 确认框打开即 dry-run 预览（checkpoint_preview 只读不落盘）。
  * 请求序号守卫：弹窗快速开关/换目标时旧响应不能覆盖新预览——
  * 带着 seq 回来对不上就丢。失败降级为 null：确认框照常可确认，
  * 预览是辅助信息，不能反过来拦住回退。
@@ -1449,13 +1473,11 @@ async function onRewindConfirm() {
 }
 
 /**
- * #67 M1/M2 共用底座：把「某条 user 消息起的整轮」撤掉并重新派发。
- *
- * 与 G3「回到此处」同一 checkpoint 机制（还原文件 + fork 会话树），差别在
+ * / 共用底座：把「某条 user 消息起的整轮」撤掉并重新派发。
+ * 与 「回到此处」同一 checkpoint 机制（还原文件 + fork 会话树），差别在
  * 撤完之后不是留白，而是立刻用新文本重发——编辑重开带编辑后的文本，
  * 刷新末条带原提问的文本。截断即清产物：`artifacts` 是 messages 的深 watch
  * 扫描映射，消息没了，卡片随下一次扫描自然消失，不维护副账。
- *
  * 失败分层：rewindTurn 抛错落这里的 failNote（编辑/重发各有其词）；
  * dispatch 阶段的失败 dispatchToPi 内部已落「内核未响应」进消息流，不重复报。
  */
@@ -1485,20 +1507,20 @@ async function rollbackAndResend(
   }
 }
 
-/** #67 M1：就地编辑提交 → 回滚该轮 + 用编辑后文本重派。 */
+/** 就地编辑提交 → 回滚该轮 + 用编辑后文本重派。 */
 function onEditResend(payload: { id: string; text: string }) {
   const msg = messages.value.find((m) => m.id === payload.id)
   if (!msg) return
   void rollbackAndResend(msg, payload.text, t('对话编辑失败，请稍后重试'), 'edit')
 }
 
-/** #67 M2：刷新最后一条回复 → 撤该轮回复与产物，同文本重派。 */
+/** 刷新最后一条回复 → 撤该轮回复与产物，同文本重派。 */
 function onRegen(msg: { id: string; turnSeq?: number; text: string; attachments?: PiAttachment[]; quotes?: PiQuote[] }) {
   void rollbackAndResend(msg, msg.text, t('对话重发失败，请稍后重试'), 'regen')
 }
 
 /**
- * G5「开始执行」：批准计划 → 关掉 plan 模式（执行轮再注入计划指令会无限
+ * 「开始执行」：批准计划 → 关掉 plan 模式（执行轮再注入计划指令会无限
  * 循环出计划）→ 把「已批准步骤 + 原始任务」作为新 prompt 下发。
  * 执行 prompt 走完整 dispatchToPi：该轮同样有 checkpoint 与 turn 记账。
  */
@@ -1515,7 +1537,7 @@ function onPlanExecute(m: {
 }
 
 /**
- * G5「修改计划」：步骤回填输入框，plan 模式保持开启——
+ * 「修改计划」：步骤回填输入框，plan 模式保持开启——
  * 用户改完再发仍是计划请求（出一版新计划卡），不会误触发执行。
  */
 function onPlanRevise(m: {
@@ -1526,36 +1548,9 @@ function onPlanRevise(m: {
   draft.value = m.plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')
 }
 
-/**
- * B3 压缩：内核原生 session.compact——把已发生的轮次摘要化回灌，
- * 释放上下文窗口。长操作，超时放宽到 120s；结果摘要落消息流让用户看到效果。
- */
-const compacting = ref(false)
-async function onCompact() {
-  if (compacting.value || streaming.value) return
-  compacting.value = true
-  try {
-    const res = await rpc<any>('compact', {}, 120_000).catch((e) => {
-      throw e
-    })
-    const summary = typeof res === 'string' ? res : res?.summary ?? res?.text ?? ''
-    pushSystem(
-      summary
-        ? t('会话已压缩。摘要：{0}', [String(summary).slice(0, 200)])
-        : t('会话已压缩，上下文窗口已释放。'),
-    )
-    traceLog('compact:done')
-  } catch (e) {
-    pushSystem(t('压缩失败：{0}', [String(e)]))
-    traceLog('compact:fail', String(e))
-  } finally {
-    compacting.value = false
-  }
-}
-
 async function submit() {
   const text = draft.value.trim()
-  // 允许「只发附件/引用、不写正文」（例如「分析这张截图」直接带图、「看看这段」直接带引用）。
+  // 允许「只发附件/引用、不写正文」。
   if (!text && pendingAttachments.value.length === 0 && pendingQuotes.value.length === 0) return
   if (!cwd.value) {
     warn(t('请先在「项目」中添加并选中一个活动项目'))
@@ -1566,7 +1561,7 @@ async function submit() {
   draft.value = ''
   pendingAttachments.value = []
   pendingQuotes.value = []
-  // G6：流式中提交 = 入队（内核 follow_up，本轮完全结束后自动执行），
+  // 流式中提交 = 入队（内核 follow_up，本轮完全结束后自动执行），
   // 消息气泡照落——对话流连续，队列 chip 另行提示「排队中」。
   if (streaming.value) {
     pushUser(text, atts, qs)
@@ -1578,13 +1573,29 @@ async function submit() {
     }
     return
   }
+  // 团队在后台跑、主内核已收口 = 插话给团队（steer）。成员是 one-shot 子进程，
+  // 跑动中的那位插不进去——修正排在**下一个成员开工前**注入，这里如实告知时机，
+  // 不假装「立刻生效」。附件/引用拼进下发全文，跟主链路口径一致。
+  if (teamLive.value) {
+    pushUser(text, atts, qs)
+    const full = buildPrompt(text, atts, qs)
+    try {
+      const refs = liveDispatchRefs.value
+      await Promise.all(refs.map((r) => agentTeamSteer(r.teamId, full, r.runId)))
+      pushSystem(t('已排队插话：将在下一个成员开工时注入（当前跑动的成员不受影响）。'))
+      traceLog('team:steer', text.slice(0, 40))
+    } catch (e) {
+      pushSystem(describeIpcError(e, t('插话')))
+    }
+    return
+  }
   // 专家持续生效：发出去不清空，直到用户点 chip 的移除键才收回身份。
   const experts = expertQueue.value.slice()
   await dispatchToPi(text, atts, experts, qs)
 }
 
 /**
- * G6「插话」：steer 注入当前轮（工具跑完后、下次 LLM 调用前生效），
+ * 「插话」：steer 注入当前轮（工具跑完后、下次 LLM 调用前生效），
  * 把跑偏的 agent 拽回当前输入。同样落 user 气泡保持对话连续。
  */
 async function onSteer() {
@@ -1604,7 +1615,7 @@ async function onSteer() {
   }
 }
 
-/** G6「清空队列」：内核双清，被清出的文本恢复回编辑器——清空不该让用户白打一遍字。 */
+/** 「清空队列」：内核双清，被清出的文本恢复回编辑器——清空不该让用户白打一遍字。 */
 async function onClearQueue() {
   try {
     const cleared = await clearQueue()
@@ -1620,7 +1631,6 @@ async function onClearQueue() {
 
 /**
  * 回车发送，但**中文/日文输入法合成期间要放行**。
- *
  * 合成未结束时按回车是「确认候选词」，键码为 229、`isComposing=true`；
  * 这时若 `.prevent` 掉默认行为并清空输入框，输入法的 run loop 会被打断，
  * macOS 报 `IMKCFRunLoopWakeUpReliable`，输入框随后卡死。所以合成中直接 return，
@@ -1657,7 +1667,7 @@ watch(cwd, async (v) => {
 /**
  * 工作模式（1:1 WorkBuddy：默认/计划/仅问答，互斥）：
  * - plan：发送的任务先带计划指令前缀（内核先出分步计划、不动工具），
- *   该轮回复落定后消息流渲染计划卡，用户点「开始执行」才发执行 prompt；
+ * 该轮回复落定后消息流渲染计划卡，用户点「开始执行」才发执行 prompt；
  * - ask：只答不动手前缀，不产生计划卡；
  * - agent：不加前缀，正常执行。
  * 与 thinking level 正交——一个管「想多深」，一个管「先审后做 / 只说不做」。
@@ -1673,7 +1683,7 @@ function onComposerInsert(text: string) {
 }
 
 /*
- * #69 M7 队列变更编排：QueueStrip 把拖拽/↑↓/删除翻译成 QueueMutation 抛上来，
+ * 队列变更编排：QueueStrip 把拖拽/↑↓/删除翻译成 QueueMutation 抛上来，
  * 统一走 applyQueueOp（clear→快照→变更→按新序重发）。坐标系是扁平索引
  * （steer 段在前），索引以「最近一次 clear 快照」为底，不依赖 UI 数组——
  * 毫秒窗口内两者可能错位，越界由 mutateQueueSnapshot 判 null 回退原序。
@@ -1742,8 +1752,6 @@ onMounted(async () => {
     traceLog(`boot:${stage}`, `${Math.round(performance.now() - bootAt)}ms`)
   // 独立回放窗口：先消费 query 段号（权威目标），再做常规初始化。
   void consumeReplayQuery()
-  // 深链直达工作区抽屉（项目工作台「并行工作区」入口带 ?panel=worktree）。
-  if (route.query.panel === 'worktree') openWorktreePanel()
   await ensure()
   bootMark('ensure')
   await loadActive()
@@ -1752,6 +1760,14 @@ onMounted(async () => {
   bootMark('defaultRole')
   stopArtifacts = autoArtifacts(messages, streaming)
   bootMark('mounted')
+  // 工作台「在此对话」跨页交接：worktree 面板已裁出对话页，切入请求走模块级交接位。
+  // 必须在常规初始化链之后——enterWorktree 只改 cwd/清消息，装配缺一半就切会炸。
+  const wt = pendingWorktree.value
+  if (wt) {
+    pendingWorktree.value = null
+    void enterWorktree(wt)
+    bootMark('worktree-handoff')
+  }
   // 团队面板「重放此节点」深链：内核就绪后发一条 prompt，让 Pi 调 team_replay 工具。
   void consumeTeamReplayQuery()
 })
@@ -1778,9 +1794,8 @@ async function consumeTeamReplayQuery() {
 }
 
 /**
- * G4：会话持久化回放。内核是 --no-session（内存态），但 journal 落了全量事件；
+ * 会话持久化回放。内核是 --no-session（内存态），但 journal 落了全量事件；
  * 开页按当前项目回放最近一次会话，刷新/重启 App 后对话不再从零开始。
- *
  * 挂载时项目可能还没加载完（loadActive 是异步的），用 watch(cwd) 覆盖三种时序：
  * 挂载即就绪 / 异步加载完 / 用户切项目。空回放不占坑——journal 可能属于
  * 切换后的项目；已 successful 回放过一次就不再重放（不把两个项目的对话混一起）。
@@ -1879,15 +1894,16 @@ async function consumeReplayQuery() {
 onUnmounted(() => {
   stopArtifacts?.()
   stopArtifacts = null
-  // M10：窗口级拖拽监听随组件生命周期摘除，不留给下一挂载实例双份回调。
+  // 窗口级拖拽监听随组件生命周期摘除，不留给下一挂载实例双份回调。
   // dragDisposed 先置位：initDragDrop 是异步的，若 promise 还没落地就卸载，
   // unlistenDrag 仍是 null，靠这个标志让回调落地时自我摘除。
   dragDisposed = true
   unlistenDrag?.()
   unlistenDrag = null
-  // #69：粘贴监听同随生命周期摘除（与拖拽同一窗口级监听的纪律）。
+  // 粘贴监听同随生命周期摘除（与拖拽同一窗口级监听的纪律）。
   window.removeEventListener('paste', onPasteImage)
 })
 </script>
 
 <style src="./ChatView.css" scoped></style>
+<style src="@/components/ui/ContextMenu.css" scoped></style>

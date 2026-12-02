@@ -1,6 +1,5 @@
 /**
  * 主题切换（dark / light）。
- *
  * 变量全部定义在 `styles/base.css` 的 `[data-theme]`，这里只负责往 `<html>` 上写属性，
  * 组件样式无需感知切换。选择项存 localStorage；用户没显式选过时跟随系统。
  */

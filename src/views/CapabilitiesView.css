@@ -3,11 +3,13 @@
 .wd-market {
   height: 100%;
   min-height: 0;
-  overflow: auto;
-  padding: var(--page-y) var(--page-x) var(--page-bottom);
-  /* 页面壳定律：内容列与其余页统一封顶 --page-max 居中（ui-kit .page-inner 同口径）。
-     宽屏下各页内容边线落在同一条线上，切页不跳位。 */
-  max-width: var(--page-max);
+  /* 头部两带固定，只有下方内容滚动；整页滚动会带着页签条一起跑。 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--page-y) var(--page-x) 0;
+  /* 栅格列封顶居中，同档页边线对齐。 */
+  max-width: var(--col-grid);
   margin: 0 auto;
   background: var(--bg);
   color: var(--text);
@@ -15,20 +17,51 @@
   line-height: var(--lh-body);
 }
 
+.market-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--page-bottom);
+}
+
 /* ── Header ─────────────────────────────────────────────────── */
+/* 两带制（板 capabilities.html）：标题/说明/计数同带，分类与工具并一带。 */
+.market-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+.market-sub {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-meta);
+}
+
 .market-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  flex-wrap: wrap;
   margin-bottom: var(--sp-6);
+}
+
+/* 板 G1 两带制：分类与工具同一行；页签条弹性收窄、溢出横向滚动，
+   工具区保持原宽。窄屏才断成两行。 */
+@media (max-width: 900px) {
+  .market-header {
+    flex-wrap: wrap;
+  }
 }
 
 .market-tabs {
   display: flex;
   gap: var(--sp-1);
   padding: var(--sp-1);
+  flex: 1 1 auto;
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
@@ -68,22 +101,23 @@
 }
 }
 
-/* 选中的表达全站统一：抬到 bg-elev、字色转正；不加阴影也不改字重，
-   描边/填充/文字宽度在切换时保持稳定。 */
+/* 选中态用 mint 软底 + accent 字（全站选中语言）；bg-elev 在浅档与
+   bg-panel 同为白 = 白上白，用户判「不知道在哪个 tab」。 */
 .market-tab.active {
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .market-tools {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  flex: 0 0 auto;
   flex-wrap: wrap;
 }
 
 .market-tools :deep(.app-input) {
-  width: 220px;
+  width: 170px;
   min-width: 0;
 }
 
@@ -109,7 +143,7 @@
 
 /* ── Title & Sub tabs ───────────────────────────────────────── */
 .market-title {
-  margin: 0 0 var(--sp-4);
+  margin: 0;
   font-size: var(--fs-page);
   line-height: var(--lh-page);
   font-weight: var(--fw-page);
@@ -391,6 +425,29 @@
   min-width: 0;
 }
 
+.expert-pick :deep(.text) {
+  display: none;
+}
+
+.expert-card[data-selected='true'] {
+  border-color: var(--accent);
+}
+
+.batch-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* 首字头像：没有真头像时给一个稳定的视觉锚点，不像纯文本列表那样扫不快。 */
 .expert-avatar {
   flex: none;
@@ -435,14 +492,9 @@
   text-overflow: ellipsis;
 }
 
-/* 草稿徽标：与已发布同形制、弱一档，状态一眼可辨。 */
+/* 草稿徽标：与已发布同形制（基座 .st 默认灰），状态一眼可辨；只留布局位。 */
 .tag-draft {
   flex: none;
-  padding: 0 6px;
-  border-radius: var(--r-full);
-  border: 1px solid var(--border);
-  color: var(--text-faint);
-  font-size: var(--fs-micro);
 }
 
 .expert-card-tags {
@@ -474,6 +526,15 @@
   color: var(--text-faint);
 }
 
+/* 右侧动作组：运行胶囊 + 入队 + 编辑挤在一头，meta 独占另一头。 */
+.expert-foot-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
 .expert-edit-btn {
   margin-left: auto;
   flex: none;
@@ -486,25 +547,10 @@
   min-height: 0;
 }
 
-/* 最近一次运行状态：成功绿、中断黄、失败红，和链路图的状态色一致。 */
-.expert-run[data-status='ok'] {
-  color: var(--ok);
-}
-
-.expert-run[data-status='interrupted'] {
-  color: var(--warn);
-}
-
-.expert-run[data-status='error'] {
-  color: var(--danger);
-}
+/* 最近一次运行状态：色形全走基座 .st，这里不留规则。 */
 
 .tag-published {
-  padding: 0 6px;
-  border-radius: var(--r-full);
-  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
-  color: var(--ok);
-  font-size: var(--fs-micro);
+  flex: none;
 }
 
 /* 来源标记：导入 / 本地创建。只用令牌，不新增色值。 */

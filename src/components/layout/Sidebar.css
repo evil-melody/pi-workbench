@@ -1,118 +1,56 @@
-/* 双层侧栏：窄图标轨道 + 会话/项目面板。参考 WorkBuddy 导航形态。
- * 轨道常驻；≤900px 面板让位，入口仍在轨道上（全部可达）。 */
+/* 单列侧栏：品牌头 → 新建任务 → 文字菜单 → 「项目和任务」分组 → 底部设置。
+ * 无「最近」段、无帐号块（本机无账户体系）。折叠键把整列收成 56px 图标轨；
+ * ≤900px 自动收起、回宽屏恢复（窄屏所致的收起才恢复，手动折叠不动）。 */
 .sidebar {
-  width: 296px;
+  width: 248px;
   flex-shrink: 0;
   display: flex;
+  flex-direction: column;
   background: var(--bg-panel);
   border-right: 1px solid var(--border);
   overflow: hidden;
   font-size: var(--fs-body);
   line-height: 22px;
+  /* 侧栏是导航，不是文档：拖窗口时手滑扫过就会全选文字成米色块
+     禁选中，拖拽落到带 Tauri 属性的拖拽带上。 */
+  user-select: none;
   transition: width var(--dur) var(--ease);
 }
-.sidebar.narrow {
+.sidebar.mini {
   width: 56px;
 }
 
-/* ── 图标轨道 ─────────────────────────────────────────────── */
-.rail {
-  width: 56px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 0 var(--sp-2);
-  border-right: 1px solid var(--border);
-  background: var(--bg);
-}
-html.mac-overlay .rail {
-  padding-top: 28px;
-}
-.rail-brand {
-  width: 100%;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  cursor: default;
-}
-.rail-brand img {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 5px rgba(16, 40, 80, 0.22));
-}
-.rail-new,
-.rail-item {
+/* ── 品牌头 ───────────────────────────────────────────────── */
+.sb-head {
   position: relative;
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r);
-  color: var(--text-dim);
-  text-decoration: none;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.rail-item.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-@media (hover: hover) {
-  .rail-new:hover,
-  .rail-item:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-}
-.rail-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: var(--r-full);
-  background: var(--danger);
-  color: var(--accent-ink);
-  font-size: var(--fs-xs);
-  line-height: 14px;
-  text-align: center;
-}
-.rail-foot {
-  margin-top: auto;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--sp-1);
-}
-
-/* ── 会话/项目面板 ────────────────────────────────────────── */
-.sidebar.narrow .side-panel {
-  display: none;
-}
-.side-panel {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.panel-head {
-  display: flex;
-  align-items: baseline;
   gap: var(--sp-2);
   height: 44px;
-  padding: 0 14px;
+  padding: 0 8px 0 12px;
   flex-shrink: 0;
 }
-html.mac-overlay .panel-head {
+html.mac-overlay .sb-head {
   padding-top: 28px;
   height: 72px;
 }
-.panel-title {
+/* 拖拽层绝对铺满整头，控件 z 抬上去：折叠键不被拖拽抢点击。 */
+.sb-drag {
+  position: absolute;
+  inset: 0;
+}
+.sb-mascot {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(16, 40, 80, 0.22));
+}
+.sb-title {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -121,32 +59,164 @@ html.mac-overlay .panel-head {
   font-weight: 600;
   font-size: var(--fs-base);
 }
-.panel-sub {
+.sb-collapse {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--text-faint);
-  font-size: var(--fs-xs);
+}
+@media (hover: hover) {
+  .sb-collapse:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+/* 折叠态：头里只剩展开键居中留守（收起后必须还能展开），品牌图让位。 */
+.sidebar.mini .sb-head {
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
+}
+.sidebar.mini .sb-title,
+.sidebar.mini .sb-mascot {
+  display: none;
 }
 
-.workspace {
+/* ── 通用行（新建任务 / 菜单项 / 设置项共用一套规格）────────── */
+.sb-new,
+.sb-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  margin: 1px 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+@media (hover: hover) {
+  .sb-new:hover,
+  .sb-item:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+.sb-new:active {
+  background: var(--bg-active);
+}
+.sb-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sb-new .app-icon,
+.sb-item .app-icon {
+  flex-shrink: 0;
+}
+.sb-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sb-new {
+  color: var(--text);
+  font-weight: 600;
+}
+/* 收件箱未读角标：行尾红点数字（旧 rail-badge 同语义，位置从图标角改行尾）。 */
+.sb-badge {
+  flex-shrink: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--danger);
+  color: var(--accent-ink);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 折叠态：所有行退化成居中的纯图标键。 */
+.sidebar.mini .sb-new,
+.sidebar.mini .sb-item {
+  margin: 1px 0;
+  padding: 7px 0;
+  justify-content: center;
+}
+.sidebar.mini .sb-label,
+.sidebar.mini .sb-badge {
+  display: none;
+}
+
+.sb-nav {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--sp-1);
+}
+
+/* ── 「项目和任务」分组 ───────────────────────────────────── */
+.sb-section {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding-top: var(--sp-2);
 }
-.ws-head {
+.sb-section-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-1);
-  padding: 4px 10px 12px;
+  padding: 0 8px 2px;
+  flex-shrink: 0;
 }
-.ws-new {
+.sb-section-toggle {
   flex: 1;
-  justify-content: flex-start;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sb-section-toggle:hover {
+    color: var(--text-dim);
+    background: var(--bg-hover);
+  }
+}
+.sb-caret {
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.sb-caret.open {
+  transform: rotate(90deg);
 }
 .ws-actions {
   display: flex;
   gap: 2px;
+  flex-shrink: 0;
 }
 .ws-actions button {
   width: 24px;
@@ -165,16 +235,24 @@ html.mac-overlay .panel-head {
     color: var(--text);
   }
 }
+.sidebar.mini .sb-section {
+  display: none;
+}
 
 .ws-list {
   flex: 1;
   overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 0 10px 20px;
+  padding: 0 8px 12px;
 }
-/* 参考行：高 36 / 圆角 6 / padding 8 10 / gap 4 / 激活灰底。 */
-.ws-list li:not(.ws-runs) {
+/* 重组：li 只是容器；标题行走 .ws-head（点它开合运行记录），
+   子行区 .ws-runs 内嵌在同一 li 里——DOM 层级与视觉层级一致，
+   hover/激活底色只落在标题行上，不再出现「组行底 + 子行底」双层背景。 */
+.ws-list li {
+  list-style: none;
+}
+.ws-head {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
@@ -186,56 +264,35 @@ html.mac-overlay .panel-head {
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-@media (hover: hover) {
-  .ws-list li:not(.ws-runs):hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-}
-.ws-list li:not(.ws-runs):active {
-  background: var(--bg-active);
-}
-.ws-list li.active {
-  background: var(--bg-active);
+
+.ws-group.active > .ws-head {
   color: var(--text);
 }
+/* 行首 caret = 开合状态指示。
+   12px 图标 + 4px 余量与无目录项目的占位对齐。 */
 .ws-caret {
   flex-shrink: 0;
   width: 16px;
-  height: 16px;
-  min-height: 16px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
   color: var(--text-faint);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .ws-caret:hover {
-    color: var(--text);
-    background: var(--bg-hover);
-  }
-}
-.ws-caret :deep(svg),
-.ws-caret :deep(.icon) {
   transition: transform var(--dur-fast) var(--ease);
 }
-.ws-caret.open :deep(svg),
-.ws-caret.open :deep(.icon) {
+.ws-caret.open {
   transform: rotate(90deg);
 }
-/* 参考图：组行左侧文件夹图标、右侧 chevron + 计数 pill。 */
+.ws-caret-sp {
+  flex-shrink: 0;
+  width: 16px;
+}
+/* 参考图：组行左侧文件夹图标、右侧计数。 */
 .ws-folder {
   flex-shrink: 0;
   color: var(--text-faint);
 }
-/* 子行挂在组行的引导线上：竖线 + 每行一小段横向连接（WorkBuddy 会话树）。 */
+/* 子行挂在组行的引导线上：竖线 + 每行一小段横向连接（WorkBuddy 会话树）。
+   左缘对齐标题文字：10（列表内衬）+16（caret）+4（gap）+14（folder）+4（gap）=48。 */
 .ws-runs {
   position: relative;
-  margin: 0 0 var(--sp-1) 18px;
+  margin: 0 0 var(--sp-1) 48px;
   padding: 0 0 0 12px;
   border-left: 1px solid var(--border-soft);
 }
@@ -257,13 +314,10 @@ html.mac-overlay .panel-head {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* 项目行会话计数：参考图项目名右侧的数字徽标。 */
+/* 项目行会话计数：纯数字（tabular）足够——激活行的 --bg-active 上再叠
+   --bg-elev 圆角块会出现双背景。 */
 .ws-count {
   flex-shrink: 0;
-  min-width: 18px;
-  padding: 0 4px;
-  border-radius: var(--r-full);
-  background: var(--bg-elev);
   color: var(--text-faint);
   font-size: var(--fs-xs);
   line-height: 16px;
@@ -286,16 +340,15 @@ html.mac-overlay .panel-head {
   color: var(--text-faint);
 }
 @media (hover: hover) {
-  .ws-list li:hover .ws-more,
-  .ws-list li:hover .ws-open,
+  .ws-head:hover .ws-more,
+  .ws-head:hover .ws-open,
   .ws-more:focus-visible,
   .ws-open:focus-visible {
     opacity: 1;
   }
 }
 /* 全局 44px 命中扩展伪元素在 36px 紧凑行里会盖住相邻图标键：
-   这三个键彼此紧挨，命中区退回到按钮自身几何，避免展开键点不动。 */
-.ws-caret::before,
+   这两个键彼此紧挨，命中区退回到按钮自身几何，避免误触整行开合。 */
 .ws-more::before,
 .ws-open::before {
   pointer-events: none;
@@ -306,9 +359,34 @@ html.mac-overlay .panel-head {
   font-size: var(--fs-sm);
 }
 
-.foot {
+/* ── 底部：主题 + 设置并一行──
+   两键堆叠曾占两行高度，侧栏底部白占一截。并成一行后平分宽度：主题键
+   （图标+文字）在左，设置键在右，与上方导航行同缩进。 */
+.sb-foot {
+  margin-top: auto;
   flex-shrink: 0;
   border-top: 1px solid var(--border);
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+/* 两个键平分一行。width:auto 压过 ThemeToggle 自身的 width:100% 与 .sb-item
+   的 margin——flex 分配下外边距会造成两键不等宽。 */
+.sb-foot > * {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 1px 0;
+}
+/* 折叠态：两键回到图标块形态，居中并排不拉伸。 */
+.sidebar.mini .sb-foot {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+.sidebar.mini .sb-foot > * {
+  flex: 0 0 auto;
 }
 
 .ws-dialog-row {
@@ -380,52 +458,20 @@ html.mac-overlay .panel-head {
 }
 }
 
-/* ── 关于弹窗内的键值表 ────────────────────────────────────── */
-.about {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 8px var(--sp-4);
-  margin: 0;
-  font-size: var(--fs-meta);
-}
-
-.about dt {
-  color: var(--text-faint);
-}
-
-.about dd {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--mono);
-}
-
-/* 参考 `@media(max-width:560px)`：工具栏/导航/任务行命中区抬到 44px（WCAG 2.5.8）、
-   品牌收边距、导航内衬收窄。窄屏下侧栏已是 68px 图标轨，行高直接决定可点面积。 */
+/* 参考 `@media(max-width:560px)`：工具栏/导航/任务行命中区抬到 44px（WCAG 2.5.8）。
+   窄屏下侧栏已是折叠态或短列，行高直接决定可点面积。 */
 @media (max-width: 560px) {
-  .brand {
-    margin-bottom: 8px;
-    padding: 0 8px;
-  }
-
-  .main-nav {
-    padding: 0 6px;
-  }
-
-  .nav-item,
-  .ws-list li:not(.ws-runs) {
+  .sb-new,
+  .sb-item,
+  .ws-head {
     min-height: 44px;
   }
 
-  .collapse,
+  .sb-collapse,
   .ws-actions button,
   .ws-open,
-  .ws-more,
-  .ws-caret {
+  .ws-more {
     min-width: 44px;
-    min-height: 44px;
-  }
-
-  .foot-actions button {
     min-height: 44px;
   }
 }

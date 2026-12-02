@@ -8,16 +8,21 @@ import AppInput from '@/components/ui/AppInput.vue'
 import AppTextarea from '@/components/ui/AppTextarea.vue'
 import QuoteChip from './QuoteChip.vue'
 import ArtifactCard from './ArtifactCard.vue'
-import ArtifactPreview from './ArtifactPreview.vue'
 import CollapsibleRow from './CollapsibleRow.vue'
 import MessageAttachments from './MessageAttachments.vue'
+import TeamDispatchCard from './TeamDispatchCard.vue'
+import { groupTeamRuns } from '@/utils/teamRunLog'
+import type { TeamRunEvent } from '@/composables/useAgentOps'
 import type { Artifact } from '@/composables/useArtifacts'
+import { useArtifactRail } from '@/composables/useArtifactRail'
+import { traceOpen } from '@/composables/useChatSession'
 import { fmtCost, type PiUsage } from '@/composables/piEvents'
 import { changeDelta, diffLines, fileName, type PiFileChange } from '@/utils/fileChanges'
 import { fmtClock } from '@/utils/timeAgo'
 import {
   clipLines,
   firstLine,
+  latestLine,
   relativizeToCwd,
   splitExitCode,
   summarizeToolCall,
@@ -31,10 +36,22 @@ const props = defineProps<{
   streaming: boolean
   /** 本轮由用户点「中断」收场（ChatView 在 abort 成功后置位，下轮流式清零）。 */
   interrupted?: boolean
-  /** #67：编辑重开/刷新末条的回滚+重发在途——锁住所有重开入口，防双击并发。 */
+  /** 编辑重开/刷新末条的回滚+重发在途——锁住所有重开入口，防双击并发。 */
   resending?: boolean
   artifacts: Record<string, Artifact[]>
   root: string
+  /**
+   * 团队运行日志（ChatView 顶层 useTeamRunFeed 单点轮询下发）：
+   * key = teamId，value = 该团队的原始 jsonl 事件行。卡片不自己轮询——
+   * 一张卡一条轮询 = 同屏多派遣时 N 倍请求与 N 份收敛速度。
+   */
+  teamEvents?: Record<string, TeamRunEvent[]>
+  /** 专家 id → 显示名（ChatView 的 expertNames 映射）：派遣卡给 queued 成员
+   * 补显示名用，裸键名（research-senior-writer）不上屏。 */
+  expertNames?: Record<string, string>
+  /** 任一派遣运行未收口 = 团队还在后台跑。牵头轮落定不等于任务收口——
+   * 末尾轮的收口头在这期间不许转绿「已完成」。 */
+  teamLive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -44,12 +61,12 @@ const emit = defineEmits<{
   'plan-execute': [msg: any]
   'plan-revise': [msg: any]
   'quote-add': [payload: { text: string; note?: string; source?: string; kind?: 'text' | 'widget' }]
-  /** #68 M6：当前视口所在的 user 提问 id（滚动折算，刻度条的高亮源）。 */
+  /** 当前视口所在的 user 提问 id（滚动折算，刻度条的高亮源）。 */
   'active-prompt': [id: string | null]
 }>()
 
 /**
- * #67 M1「编辑后重开」的就地编辑态：消息 id → 编辑中文本。
+ * 「编辑后重开」的就地编辑态：消息 id → 编辑中文本。
  * null = 没有在编辑的行。同一时刻只允许一行在编（两处开着编辑框就是状态灾难）；
  * 提交/取消都由 ChatView 落定，这里只管形态——呈现层不碰 rewindTurn。
  */
@@ -84,8 +101,15 @@ function onEditEnter(e: KeyboardEvent, m: any) {
   commitEdit(m)
 }
 
-const open = ref<Artifact | null>(null)
-/** G2：已展开 diff 的文件改动 id（同一个 turn 里多个文件可同时展开）。 */
+// 开档栈住在右栏状态层（会话级单例）：卡片点开 = 右栏文件段落档。
+const { activeArtifact: open, openArtifact } = useArtifactRail()
+
+/** 点卡 = 开档并拉起右栏——抽屉收着时预览不可见，开了才算「打开」。 */
+function onArtifactOpen(a: Artifact) {
+  openArtifact(a)
+  traceOpen.value = true
+}
+/** 已展开 diff 的文件改动 id（同一个 turn 里多个文件可同时展开）。 */
 const openFiles = ref(new Set<string>())
 
 /**
@@ -166,7 +190,7 @@ function commitQuote() {
   closeSelPop()
 }
 
-/** #66 M9：产物卡/预览层的「添加到对话」——引用产物绝对路径，source 带文件名。 */
+/** 产物卡/预览层的「添加到对话」——引用产物绝对路径，source 带文件名。 */
 function onArtifactQuote(a: Artifact) {
   emit('quote-add', { text: a.path, kind: 'widget', source: a.name })
 }
@@ -180,7 +204,6 @@ function toggleFile(id: string) {
 
 /**
  * 首字未到之前的等待态：已发出、内核还没回任何内容。
- *
  * 没有它，用户发完消息看到的就是「一条孤零零的提问 + 什么都没有」，
  * 无从判断是模型在想、还是根本没送出去。
  */
@@ -194,12 +217,12 @@ const waiting = computed(() => {
 /**
  * 空块判定：assistant 消息没有任何可展示内容（无思考/文本/工具名/文件改动/
  * 计划/附件/用量/产物）就不并进 turn——journal 回放和流式折算都可能产生
- * 这种空壳，逐块渲染就是用户截图里「一个个空 Pi 头像」的来源。
+ * 这种空壳，逐块渲染会一片空头像。
  */
 function isEmptyRow(m: any): boolean {
   if (m.role !== 'assistant') return false
   // 正文只 trim 后判空：流式折算 / 回放常产出纯空白的 assistant 壳消息，
-  // 不 trim 就会漏过、渲染成一个个空蓝圈（用户截图里「一排头像」的来源）。
+  // 不 trim 就会漏过、渲染成一个个空蓝圈。
   const text = typeof m.text === 'string' ? m.text.trim() : ''
   return (
     !text &&
@@ -235,6 +258,12 @@ interface Turn {
    * 收据位显「已中断」，告诉用户这段回复是被叫停的、可能不完整。
    */
   stopped: boolean
+  /**
+   * 本轮已落定但派出的团队还没收口——收口头显「团队执行中」不显
+   * 「已完成」。判据来自父层 teamLive（ChatView 按日志算，含僵死豁免），
+   * 这里只挂到末尾轮：更早的轮次对应的派遣必然已收口。
+   */
+  teamWaiting: boolean
   /** 本轮正文（聚合好的纯文本，turn 尾部「复制」直接用，不再每渲染扫一遍 msgs）。 */
   text: string
 }
@@ -288,7 +317,6 @@ function toggleSys(key: string) {
 
 /**
  * turn 聚合渲染（对齐 dsh：一轮回复 = 一个块）。
- *
  * 数据层把一轮拆成 思考/正文/工具 chip/文件改动 多条消息（那是折算与
  * 流式性能的需要），这里按「连续 assistant」并回一个 turn：一个头像、
  * 一个 body，段内按到达顺序排 Think 折叠行 → 正文 → 工具行，
@@ -299,21 +327,39 @@ const rows = computed<Row[]>(() => {
   const out: Row[] = []
   let cur: Turn | null = null
   const seenChange = new Set<string>()
+  // 派遣卡落定后的同轮噪声判据：收据即终点。模型在工具调用后写的思考/正文
+  // （「团队已派出，运行 #xxx 已在后台启动。」这类）整段丢弃——存量 journal
+  // 的回放照样有，指令管不住历史数据。用量/文件改动是事实账目，不在丢弃范围。
+  let postDispatch = false
 
   for (const m of props.messages) {
     if (m.role === 'system') {
       const text = typeof m.text === 'string' ? m.text : ''
       const note = sysNotice(text)
       cur = null
+      postDispatch = false
       out.push({ kind: 'system', key: m.id, msg: m, tone: note.tone, icon: note.icon, long: text.length > SYS_CLAMP_LEN })
       continue
     }
     if (m.role !== 'assistant') {
       cur = null
+      postDispatch = false
       out.push({ kind: 'user', key: m.id, msg: m })
       continue
     }
     if (isEmptyRow(m)) continue
+    if (
+      postDispatch &&
+      !m.tool &&
+      !m.plan &&
+      !m.fileChanges?.length &&
+      !m.attachments?.length
+    ) {
+      // 内核把本轮用量记在**最后一条** assistant 消息上——正是被丢的回声行。
+      // 账目吸进 turn 再丢行，用量收据不因静音而消失。
+      if (m.usage && cur && !cur.usage) cur.usage = m.usage
+      continue
+    }
     if (!cur) {
       cur = {
         kind: 'turn',
@@ -327,11 +373,13 @@ const rows = computed<Row[]>(() => {
         wait: false,
         live: false,
         stopped: false,
+        teamWaiting: false,
         text: '',
       }
       out.push(cur)
     }
     cur.msgs.push(m)
+    if (isDispatchCard(m)) postDispatch = true
     // turn 正文只收「回复文本」：工具 chip 的参数/结果与计划卡都不属于回复内容。
     if (!m.tool && !m.plan && typeof m.text === 'string' && m.text) {
       cur.text = cur.text ? `${cur.text}\n\n${m.text}` : m.text
@@ -353,6 +401,10 @@ const rows = computed<Row[]>(() => {
   // 中断回执：abort 成功时 streaming 已经落定为 false，所以判据只能是
   // 「末尾那一轮 + 用户点过中断」（写法照 live，中断只可能发生在末尾轮上）。
   if (cur && props.interrupted) cur.stopped = true
+  // 团队还在后台跑 = 末尾轮的任务没收口（写法同上，只有末尾轮可能等）。
+  // 与 live 分开是有意的：live 是「内核这轮没落定」，teamWaiting 是「轮落了、
+  // 派遣没落」——前者流式态自己会翻，后者要靠父层日志判据喂。
+  if (cur && !cur.live && props.teamLive) cur.teamWaiting = true
   return out
 })
 
@@ -362,21 +414,9 @@ const waitStandalone = computed(
 )
 
 /**
- * 折叠摘要取「最后一行」（dsh 的 latestLine）：思考是流式追加的，
- * 最后一行才是当前正在想的东西，首行早就看完了。
- */
-function latestLine(text?: string): string {
-  if (!text) return ''
-  const s = text.replace(/\s+$/, '')
-  const i = s.lastIndexOf('\n')
-  return i >= 0 ? s.slice(i + 1).trim() : s
-}
-
-/**
  * Think 行的摘要选择（dsh `ReasoningRow`：`summary = running ? latestLine : firstLine`）。
- *
  * 流式中的末尾消息显最新一行——首行早滚过去了；落定后固定显首行，
- * 摘要才不会再随每帧重渲染跳动。
+ * 摘要才不会再随每帧重渲染跳动。latestLine 抽到 toolSummary 与步骤聚合行共用。
  */
 function thinkSummary(row: Turn, m: any): string {
   return row.live && m === row.msgs[row.msgs.length - 1]
@@ -418,7 +458,6 @@ function toolRow(m: any): ToolRowSummary {
 
 /**
  * 工具行的完整视图（dsh `toolRowModel` + `leadingFor` + `failureLine`）。
- *
  * 状态决定前导图标与行内扫光；失败时摘要换成错误首行——失败行显示
  * 「Read · src/a.ts」没有信息量，报错内容才是用户要点开看的东西。
  */
@@ -440,6 +479,28 @@ function toolRowView(m: any, live: boolean) {
   }
 }
 
+/**
+ * 派遣卡判定：`team_dispatch` 成功行且两个 id 都摘到了才换卡片形态。
+ * 失败行（缺 team_id 校验、悬空专家）必须走普通工具行显示错误内容——
+ * 派遣卡没有承载错误的形态；run_id 未到（tool_execution_end 前的窗口）
+ * 也先走工具行：卡片在没有 run 时只剩「正在启动」空壳，不如原生行诚实。
+ */
+function isDispatchCard(m: any): boolean {
+  return m.tool === 'team_dispatch' && !m.toolError && !!m.toolTeamId && !!m.toolRunId
+}
+
+/**
+ * 流式正文的显示归一化。
+ * 模型在工具轮常发 `"\n\n"` 铺垫正文，`.md.streaming` 是 `pre-wrap` 原文渲染——
+ * 换行全部兑现成真实行高，一块正文悬在几十行空白中间，光标被顶到空白底部。
+ * 落定后 marked 解析会把连续空白折成一个段落，所以病灶只在流式期。
+ * 口径：连续 2+ 空行压成 1 个、尾部空白裁掉——显示层整形，journal 原文不动
+ * （回放与引用拿到的仍是模型写的字节）。
+ */
+function streamText(text: string): string {
+  return text.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '')
+}
+
 /** 已「展开剩余 N 行」的工具消息 id（dsh `terminal.expandRest`）。 */
 const fullBody = ref(new Set<string>())
 
@@ -452,7 +513,6 @@ function toggleFullBody(id: string) {
 
 /**
  * 展开体里的结果文本（dsh DiffBlock/ReadBlock 的 `maxLines: 8`）。
- *
  * 只在展开时被调用（折叠态整段 DOM 不存在），因此不必缓存：截断就是
  * split + slice，比让它撑 260px 的滚动区便宜。
  * 末尾的退出码先摘出来单独成行——正文截到 8 行时，「跑没跑成」这一行
@@ -476,7 +536,6 @@ function argsBlocks(m: any) {
 
 /**
  * 文件 chip 的增删行数缓存（key = 改动 id）。
- *
  * chip 一行一个，一次 turn 可能十几个文件，而模板函数每条流式事件都重跑；
  * `changeDelta` 要摊平 diff 行，不缓存就是每事件重算全部历史文件的 diff。
  */
@@ -498,8 +557,7 @@ function isLastRow(row: Row): boolean {
 }
 
 /**
- * #67 M2「刷新最后一条回复」的数据源：末尾 turn 之前最近的那条 user 消息。
- *
+ * 「刷新最后一条回复」的数据源：末尾 turn 之前最近的那条 user 消息。
  * 只有最后一轮有刷新键（WorkBuddy 口径）；往回扫时跳过系统 notice（失败提示
  * 插在中间不算新一轮提问），撞到另一条 assistant 说明聚合断了、没有归属提问，
  * 返回 null 让按钮隐藏——没有 user 消息就没人知道「重发什么」。
@@ -529,17 +587,18 @@ function turnTotals(cs: PiFileChange[]): { added: number; deleted: number } {
   )
 }
 
-/** 本轮步数：与轨迹面板统计区同一个口径（`messages.filter(m => m.tool).length`）。 */
+/** 本轮步数：与轨迹面板统计区同一个口径（`messages.filter(m => m.tool).length`）。
+ * 换成派遣卡的 dispatch 行**不计入**——它已不是工具行，算进步骤数就是
+ * 「过程 · 1 步」头挂着一张点不开的空折叠（卡本身就是那一步的完整呈现）。 */
 function turnSteps(row: Turn): number {
-  return row.msgs.filter((m) => m.tool).length
+  return row.msgs.filter((m) => m.tool && !isDispatchCard(m)).length
 }
 
 /**
- * 过程折叠（用户截图：一轮里 12 条工具行平铺，最终总结被挤到很远）。
- *
+ * 过程折叠。
  * 规则：只要有工具行就折成一行「过程 · N 步工具调用」——中间过程不是主角，
  * 落定后裸露的应该是模型的总结。本轮未落定（live）默认展开（要看进度），
- * 跑完**一律收起**：失败不再强制展开（报错是过程的一部分，用户要查再点开），
+ * 跑完**一律收起**失败不再强制展开，
  * 折叠头用红标把「有失败」顶出来，藏不掉。用户点过就记住，不被流式状态抢开合。
  */
 const PROC_MIN_STEPS = 1
@@ -547,6 +606,62 @@ const procOpen = ref(new Map<string, boolean>())
 
 function procCollapsible(row: Turn): boolean {
   return turnSteps(row) >= PROC_MIN_STEPS
+}
+
+/**
+ * 轮次收口头（WorkBuddy 形态）：原「过程」折叠头换成状态行——
+ * 落定轮显「已完成 15分20秒 · 3 步工具调用 ›」，运行中显「进行中」，
+ * 被叫停显「已中断」。折叠语义不变：落定默认收起，点开看过程。
+ * 第四档「团队执行中」：牵头轮落定 ≠ 任务收口——派出的团队还在
+ * 后台跑时，收据不许盖「已完成」的绿章。 静/动
+ * 两点制后这一档走独立的 state-wait（空心静止点），收口词留给团队真正
+ * 落定的那一刻。
+ */
+function turnHeadState(row: Turn): string {
+  if (row.live) return t('进行中')
+  if (row.teamWaiting) return t('团队执行中')
+  if (row.stopped) return t('已中断')
+  return t('已完成')
+}
+
+function turnHeadTone(row: Turn): string {
+  if (row.live) return 'state-live'
+  // 静/动两点制：等待从 state-live 拆出独立档——
+  // 实心脉冲 = 内核流式，空心静止 = 团队执行中。
+  if (row.teamWaiting) return 'state-wait'
+  if (row.stopped) return 'state-stopped'
+  return procFailCount(row) ? 'state-fail' : 'state-ok'
+}
+
+function turnHeadIcon(row: Turn): string {
+  if (row.live) return 'activity'
+  if (row.teamWaiting) return 'users'
+  if (row.stopped) return 'history'
+  return procFailCount(row) ? 'alert-triangle' : 'check'
+}
+
+/**
+ * 本轮耗时概览：轮内消息到达时刻的首末差（ts 只到消息粒度，工具循环下
+ * 这是可信的下界近似）。运行中不显——底部心跳线已经在计时，不重复报表；
+ * 不足 1 秒不显——没意义的数字不如没有。
+ */
+function turnDurText(row: Turn): string {
+  // 团队执行中也不显耗时——这行一旦带上「N分N秒」就是张已盖章的收据，
+  // 而任务还没收口。收口词与耗时一起留给真正落定的那一刻。
+  if (row.live || row.teamWaiting) return ''
+  const ts = row.msgs
+    .map((m) => m.ts)
+    .filter((x) => typeof x === 'number' && Number.isFinite(x) && x > 0)
+  if (ts.length < 2) return ''
+  const s = Math.round((Math.max(...ts) - Math.min(...ts)) / 1000)
+  if (s < 1) return ''
+  return s < 60 ? t('{0}秒', [s]) : t('{0}分{1}秒', [Math.floor(s / 60), s % 60])
+}
+
+function turnHeadSummary(row: Turn): string {
+  const steps = t('{0} 步工具调用', [turnSteps(row)])
+  const dur = turnDurText(row)
+  return dur ? `${dur} · ${steps}` : steps
 }
 
 function procHasError(row: Turn): boolean {
@@ -604,7 +719,6 @@ onBeforeUnmount(() => {
 
 /*
  * 贴底滚动（展示层）：会话是最新在下的形态，新消息到 / 流式增长时要跟着走。
- * 之前整列没有任何滚动逻辑，实测发完一条后仍停在第一轮，距底部 2285px。
  * 用户手动上翻后不抢滚动；回到距底 48px 内自动恢复贴底。
  */
 const listEl = ref<HTMLElement | null>(null)
@@ -618,7 +732,7 @@ function onMsgsScroll() {
 }
 
 /**
- * #68 M6 当前位置折算：第一条「下沿越过视口顶边」的 user 行就是当前提问——
+ * 当前位置折算：第一条「下沿越过视口顶边」的 user 行就是当前提问——
  * 阅读一轮回复时，整轮都归属那条提问，高亮不跳。全部滚出顶边（到底了）
  * 就取末条提问；空列表取 null。判定在滚动容器这层做：DOM 与滚动事件
  * 都在这里，父层做就得跨组件量坐标，那是要出错的活。
@@ -644,7 +758,7 @@ function syncActivePrompt() {
   emit('active-prompt', id)
 }
 
-/** #68：刻度条/列表的定位入口——滚动容器自己知道自己该去哪。 */
+/** 刻度条/列表的定位入口——滚动容器自己知道自己该去哪。 */
 function scrollToPrompt(id: string) {
   const el = listEl.value
   const row = el?.querySelector<HTMLElement>(`.msg-row.user[data-mid="${CSS.escape(id)}"]`)
@@ -662,6 +776,27 @@ function scrollToEnd(force = false) {
   el.scrollTop = el.scrollHeight
 }
 
+/**
+ * 派遣卡的高度信号：最新一次派遣的成员状态与产出长度（卡片逐拍变高）。
+ * 反向找**最后一条** dispatch chip 就够了——更早的派遣要么已收口（卡片高度
+ * 定格），要么与它同批更新；运行中的只会是最新一次。派出后模型还会继续输出
+ * 文本，dispatch 未必是末条消息，所以不能只看 last。
+ */
+function dispatchSignal(): string {
+  const ms = props.messages
+  for (let i = ms.length - 1; i >= 0; i--) {
+    const m = ms[i]
+    if (m.tool !== 'team_dispatch' || !m.toolTeamId || !m.toolRunId) continue
+    const list = props.teamEvents?.[m.toolTeamId]
+    if (!list?.length) return 'pending'
+    const run = groupTeamRuns(list).find((x) => x.runId === m.toolRunId)
+    if (!run) return 'pending'
+    // 一成员一行 + 每行的状态与产出长度：成员开始/收口/长产出都会改变卡片高度。
+    return run.members.map((x) => `${x.key}:${x.running ? 'r' : x.ok ? 'd' : 'f'}:${x.output.length}`).join(',')
+  }
+  return ''
+}
+
 /** 只关心「会改变高度的部分」：条数、末条正文/思考、工具与改动、流式开关。 */
 watch(
   () => {
@@ -672,12 +807,15 @@ watch(
       last?.reasoning?.length ?? 0,
       last?.tool?.id ?? '',
       last?.fileChanges?.length ?? 0,
+      // 派遣卡逐拍变高（成员开跑/收口），运行中卡片的增长也要滚进视口，
+      // 不然「执行中」的行长在看不见的地方。
+      dispatchSignal(),
       props.streaming ? 1 : 0,
     ].join(':')
   },
   () => nextTick(() => {
     scrollToEnd()
-    // #68：高度变了就重折算当前位置——新提问落地、流式把旧行推出视口顶，
+    // 高度变了就重折算当前位置——新提问落地、流式把旧行推出视口顶，
     // 高亮都得跟上，不能干等用户下一次手动滚动。
     syncActivePrompt()
   }),
@@ -689,14 +827,14 @@ let ro: ResizeObserver | null = null
 onMounted(() => {
   nextTick(() => {
     scrollToEnd(true)
-    // #68：打开历史会话首屏就贴底，当前提问多半是末条——不等手动滚动才折算。
+    // 打开历史会话首屏就贴底，当前提问多半是末条——不等手动滚动才折算。
     syncActivePrompt()
   })
   // 选区引用浮层：mouseup 在列表容器上（模板绑定），mousedown 关浮层要在 document 上——
   // 点列表外面的空白也得能收起，不能只有列表内响应。
   document.addEventListener('mousedown', onDocMouseDown)
-  // 窗口拉窄后内容变高，旧 scrollTop 就悬在半空（实测 390 下距底 457px）：视口变化继续贴底。
-  // jsdom（单测）没有 ResizeObserver，构建真机一定有；缺了就不做这一层。
+  // 窗口拉窄后内容变高，旧 scrollTop 会悬在半空：视口变化继续贴底。
+  // jsdom（单测）没有 ResizeObserver，缺了就不做这一层。
   ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => scrollToEnd())
   if (ro && listEl.value) ro.observe(listEl.value)
 })
@@ -719,11 +857,9 @@ const mdCache = new Map<string, string>()
 
 /**
  * 代码块复制键：给 marked 的 `<pre><code>` 包一层容器，把按钮拼进 HTML。
- *
  * 正文是 v-html 注入的，Vue 管不到里面的节点，所以按钮只能在字符串阶段加，
  * 点击走容器上的事件委托（onMdClick）。只匹配 marked 自己的 `<pre><code>` 形态
  * （行内 code 是裸 `<code>`，不会被命中）。
- *
  * ponytail: 用正则而不是自定义 marked renderer——renderer 要自己处理 HTML 转义，
  * 正则只做「包一层」，转义仍归 marked。私有扩展一旦加了语法高亮就得换 renderer。
  */
@@ -781,7 +917,7 @@ async function copyMsg(key: string, text: string) {
   copyTimer = setTimeout(() => (copiedKey.value = null), 1500)
 }
 
-// #68：刻度条/提问列表的定位入口经 expose 交给 ChatView 中转
+// 刻度条/提问列表的定位入口经 expose 交给 ChatView 中转
 defineExpose({ scrollToPrompt })
 </script>
 
@@ -808,15 +944,12 @@ defineExpose({ scrollToPrompt })
         </div>
       </div>
 
-      <!-- ── 用户行：右对齐气泡 + 气泡外的复制 / 编辑 / 回到此处（F7：每条头像删除） ──
-           data-mid：#68 刻度条的定位锚点（滚动折算与 scrollToPrompt 都查它）。 -->
+      <!-- ── 用户行：右对齐气泡 + 气泡外的复制 / 编辑 / 回到此处 ──
+           data-mid： 刻度条的定位锚点（滚动折算与 scrollToPrompt 都查它）。 -->
       <div v-else-if="row.kind === 'user'" class="msg-row user" :data-mid="row.msg.id">
+        <span class="msg-rail user-rail" aria-hidden="true">{{ t('人') }}</span>
         <div class="msg-body">
-          <!--
-            #67 M1 就地编辑态：气泡原位换成可编辑区（提示 + 取消/重新发送）。
-            编辑期间隐藏操作行——「复制/回到此处」与编辑框同屏是状态灾难；
-            附件/引用/产物在编辑态照常显示（重发会原样带上，用户要能看见带了什么）。
-          -->
+          <!-- 就地编辑态：气泡原位换成可编辑区，编辑期间隐藏操作行。 -->
           <div v-if="editingId === row.msg.id" class="edit-box">
             <AppTextarea
               v-model="editingText"
@@ -843,7 +976,7 @@ defineExpose({ scrollToPrompt })
             </div>
           </div>
           <template v-else>
-            <!-- 「只发引用」合法：text 为空时不渲染空气泡（截图核查抓出的 artifact） -->
+            <!-- 「只发引用」合法：text 为空时不渲染空气泡 -->
             <div v-if="typeof row.msg.text === 'string' && row.msg.text" class="txt">{{ row.msg.text }}</div>
             <div class="user-actions">
               <AppButton
@@ -855,7 +988,7 @@ defineExpose({ scrollToPrompt })
                 <AppIcon :name="copiedKey === row.key ? 'check' : 'copy'" :size="12" />
                 <span>{{ copiedKey === row.key ? t('已复制') : t('复制') }}</span>
               </AppButton>
-              <!-- #67 M1「编辑」：与回到此处同门槛——没有 checkpoint turn 无法 fork，按钮不出现；
+              <!-- 「编辑」：与回到此处同门槛——没有 checkpoint turn 无法 fork，按钮不出现；
                    流式中也不能编辑（本轮还在跑，回滚它等于掐断它）。 -->
               <AppButton
                 v-if="row.msg.turnSeq"
@@ -868,7 +1001,7 @@ defineExpose({ scrollToPrompt })
                 <AppIcon name="edit" :size="12" />
                 <span>{{ t('编辑') }}</span>
               </AppButton>
-              <!-- G3「回到此处」：仅带 checkpoint turn 的 user 消息可回滚。 -->
+              <!-- 「回到此处」：仅带 checkpoint turn 的 user 消息可回滚。 -->
               <AppButton
                 v-if="row.msg.turnSeq"
                 variant="text"
@@ -880,8 +1013,7 @@ defineExpose({ scrollToPrompt })
                 <AppIcon name="history" :size="12" />
                 <span>{{ t('回到此处') }}</span>
               </AppButton>
-              <!-- dsh 的密度策略是「按钮常驻、时间 hover 才显」：这行本来就整行
-                   hover 浮现，时钟挂在末尾即可，不再单独做一套显隐规则。 -->
+              <!-- dsh 密度策略：按钮常驻、时间 hover 才显，时钟挂末尾。 -->
               <span v-if="row.msg.ts" class="u-clock">{{ fmtClock(row.msg.ts) }}</span>
             </div>
           </template>
@@ -896,14 +1028,14 @@ defineExpose({ scrollToPrompt })
               :key="a.path"
               :artifact="a"
               :active="open?.path === a.path"
-              @open="open = $event"
+              @open="onArtifactOpen($event)"
               @quote="onArtifactQuote"
             />
           </div>
         </div>
       </div>
 
-      <!-- ── assistant turn：一个头像、一段回复（F5：等待态不再给整行挂 waiting 类） ── -->
+      <!-- ── assistant turn：一个头像、一段回复 ── -->
       <div v-else class="msg-row assistant">
         <div
           class="msg-body"
@@ -921,8 +1053,14 @@ defineExpose({ scrollToPrompt })
             <strong>Pi</strong>
           </div>
 
-          <!-- 过程折叠头：结构沿用工具行的 .crow + .crow-head，不另造形态。 -->
-          <div v-if="procCollapsible(row)" class="crow proc-head" :class="{ open: isProcOpen(row) }">
+          <!-- 轮次收口头（WorkBuddy 形态）：结构沿用工具行的 .crow + .crow-head，
+               语义从「过程」换成状态——已完成/进行中/已中断 + 耗时 · 步数，
+               点开才看中间工具行。折叠规则不变（落定默认收起）。 -->
+          <div
+            v-if="procCollapsible(row)"
+            class="crow proc-head turn-head"
+            :class="[{ open: isProcOpen(row) }, turnHeadTone(row)]"
+          >
             <AppButton
               variant="menu-item"
               class="crow-head"
@@ -931,12 +1069,12 @@ defineExpose({ scrollToPrompt })
             >
               <span class="crow-ic">
                 <AppIcon name="chevron-right" :size="11" class="crow-caret" />
-                <AppIcon name="activity" :size="12" class="crow-icon" />
+                <AppIcon :name="turnHeadIcon(row)" :size="12" class="crow-icon" />
               </span>
               <span class="crow-main">
-                <span class="crow-title">{{ t('过程') }}</span>
+                <span class="crow-title">{{ turnHeadState(row) }}</span>
                 <span class="crow-sep" aria-hidden="true" />
-                <span class="crow-summary">{{ t('{0} 步工具调用', [turnSteps(row)]) }}</span>
+                <span class="crow-summary">{{ turnHeadSummary(row) }}</span>
                 <span v-if="procFailCount(row)" class="proc-fail-tag">
                   {{ t('{0} 次工具失败', [procFailCount(row)]) }}
                 </span>
@@ -945,23 +1083,27 @@ defineExpose({ scrollToPrompt })
           </div>
 
           <template v-for="m in row.msgs" :key="m.id">
-            <!-- Think 折叠行：整轮思考压成一行，展开看全文（对齐 dsh） -->
             <CollapsibleRow
               v-if="m.reasoning"
               icon="cpu"
-              title="Think"
+              :title="t('思考')"
               :summary="thinkSummary(row, m)"
             >
               <pre class="crow-pre">{{ m.reasoning }}</pre>
             </CollapsibleRow>
-
-            <!-- 工具行：图标 + 标题 · 语义摘要 + 运行状态（dsh ToolRow 同款），展开看参数 / 结果 -->
+            <TeamDispatchCard
+              v-if="isDispatchCard(m)"
+              :team-id="m.toolTeamId"
+              :run-id="m.toolRunId"
+              :events="teamEvents?.[m.toolTeamId]"
+              :dispatch-pending="row.live"
+              :expert-names="expertNames"
+            />
             <CollapsibleRow
-              v-if="m.tool"
+              v-else-if="m.tool"
               v-bind="toolRowView(m, row.live)"
               :empty-text="m.toolResult ? '' : t('无参数')"
             >
-              <!-- 参数按语义分块：命令 / 路径 / 内容各占一行，只有未知形状才回落 JSON -->
               <template v-for="b in argsBlocks(m)" :key="b.label">
                 <p class="crow-label">{{ b.label }}</p>
                 <pre class="crow-pre" :class="{ 'crow-code': b.code }">{{ b.text }}</pre>
@@ -990,31 +1132,12 @@ defineExpose({ scrollToPrompt })
                 </div>
               </template>
             </CollapsibleRow>
-
-            <!--
-              流式输出期间不做 markdown 解析：每条 message_update 都带**累计全文**，
-              逐字重渲 + marked.parse 会让主线程在长回复里 O(n²) 饱和，表现为整窗卡死、
-              输入法 run loop 同步失败（IMKCFRunLoopWakeUpReliable）。落定（streaming=false）
-              后再解析一次即可，渲染成本从「每条事件」降到「每条消息一次」。
-            -->
             <div
-              v-else-if="m.streaming && m.text"
+              v-else-if="m.streaming && m.text.trim()"
               class="md streaming"
-            >
-              {{ m.text }}
-              <span class="cursor">▍</span>
-            </div>
-            <!-- G5：计划卡的 assistant 消息不再重复渲染原文（步骤以卡片为准，正文那版编号列表会双重显示）。 -->
-            <div v-else-if="m.text && !m.plan" class="md" v-html="render(m)" @click="onMdClick"></div>
+            >{{ streamText(m.text) }}<span class="cursor">▍</span></div>
+            <div v-else-if="m.text.trim() && !m.plan" class="md" v-html="render(m)" @click="onMdClick"></div>
           </template>
-
-          <!--
-            G2 本轮文件改动（对齐 dsh 的一行汇总 + 文件入口）：turn 尾部一行
-            「本轮文件改动 · N +x −y」，下面是文件 chip 横排，点 chip 展开该文件 diff。
-            dsh 侧的 chip 形态没有编译产物实证（它走 turnTail slot 注入），
-            有实证的是「文件入口 = 一条可点的弱色名字 + 宿主预览」；Pi 的预览面板
-            在 TraceDrawer 里（非常驻），接过去要多开一条抽屉链路，因此保留行内 diff。
-          -->
           <div v-if="row.fileChanges.length" class="msg-files">
             <div class="files-head">
               <AppIcon name="file-diff" :size="13" />
@@ -1043,7 +1166,7 @@ defineExpose({ scrollToPrompt })
             </div>
             <div v-for="c in openedChanges(row)" :key="`diff-${c.id}`" class="file-diff-block">
               <p class="file-diff-path">{{ relativizeToCwd(c.path, root) }}</p>
-              <!-- F18：unified 单栏也能读出「哪边是删、哪边是增」——图例头带计数，不强行双栏。 -->
+              <!-- unified 单栏也能读出「哪边是删、哪边是增」——图例头带计数，不强行双栏。 -->
               <p class="file-diff-legend">
                 <span class="fdl del">{{ t('− 删除 {0}', [fileDelta(c).deleted]) }}</span>
                 <span class="fdl add">{{ t('+ 新增 {0}', [fileDelta(c).added]) }}</span>
@@ -1056,8 +1179,6 @@ defineExpose({ scrollToPrompt })
               >{{ ln.kind === 'add' ? '+' : '-' }}{{ ln.text }}</span></pre>
             </div>
           </div>
-
-          <!-- G5 计划卡（对齐 Cursor Plan mode / Claude Code 计划批准流） -->
           <div v-if="row.plan" class="plan-card" :class="row.plan.msg.plan.state">
             <div class="plan-head">
               <AppIcon name="list" :size="13" />
@@ -1099,15 +1220,12 @@ defineExpose({ scrollToPrompt })
               :key="a.path"
               :artifact="a"
               :active="open?.path === a.path"
-              @open="open = $event"
+              @open="onArtifactOpen($event)"
               @quote="onArtifactQuote"
             />
           </div>
 
-          <!-- 本轮收据（ai-console.md §6）：跑完一轮钉一行 quiet mono receipt。
-               token 已归轨迹面板的统计区（批 3 F10），同屏不重复同一个数字——收据只留步数 + 成本，
-               完整 token 口径 hover 可查。本轮时长仍不显（ts 只到消息粒度，被中断那轮的
-               首末差更不是「耗时」），没有可信口径就不编。 -->
+          <!-- 本轮收据：跑完一轮钉一行 quiet mono receipt，只留步数 + 成本。 -->
           <div
             v-if="row.usage && !row.msgs.some((m) => m.streaming) && (turnSteps(row) > 0 || row.usage.cost.total > 0)"
             class="msg-usage"
@@ -1123,20 +1241,10 @@ defineExpose({ scrollToPrompt })
             class="msg-usage msg-stopped"
             :title="t('本轮由用户中止，最后一段输出可能不完整')"
           >{{ t('已中断') }}</div>
-
-          <!--
-            dsh `MessageIconActions({text,time,clock,onBranch,usageAction})` 实证是
-            「复制 / 分支 / 用量 / 时钟」四件套，图标只有 copy 与 check 两种回显；
-            `thumbsUp`/`thumbs` 在三个编译包里 0 命中，`retry` 全部属于错误重试行
-            （`.retryRow` / `.retrySummary`）、`feedback` 唯一命中是 TurnErrorItem 的注释，
-            都不是消息操作位——所以这里只做复制 + 时钟，不造赞/踩（无后端存储）。
-            时钟的数据源是消息上的 `ts`（回放消息没有就整颗隐藏）。
-            「分支」Pi 已有等价入口（用户气泡上的「回到此处」按 checkpoint 重开该轮）。
-            图标行按 dsh `data-actions-reveal`：本轮常驻，历史轮 hover 才显现。
-          -->
           <div
             v-if="!row.live"
             class="turn-actions"
+            style="grid-column:1/-1"
             :data-actions-reveal="isLastRow(row) ? 'always' : 'hover'"
           >
             <AppButton
@@ -1149,9 +1257,7 @@ defineExpose({ scrollToPrompt })
             >
               <AppIcon :name="copiedKey === row.key ? 'check' : 'copy'" :size="15" />
             </AppButton>
-            <!-- #67 M2「刷新最后一条回复」：仅末尾轮、且其归属提问带 checkpoint 时出现。
-                 撤掉这轮回复 + 产物，用同一条提问原文重发（重发走 dispatch 全链路，
-                 产物由新一轮扫描重建——旧卡片随消息截断自然消失）。 -->
+            <!-- 「刷新最后一条回复」：仅末尾轮且归属提问带 checkpoint 时出现。 -->
             <AppButton
               v-if="isLastRow(row) && lastTurnPrompt?.turnSeq"
               variant="icon"
@@ -1166,10 +1272,7 @@ defineExpose({ scrollToPrompt })
             <span v-if="turnClock(row)" class="ta-clock">{{ turnClock(row) }}</span>
           </div>
 
-          <!--
-            本轮状态行（dsh TurnStatus）= rail 尾部的 live 步：
-            26px 位一颗心跳环落在竖线上，右侧一行状态文字，满 15s 才显示计时。
-          -->
+          <!-- 本轮状态行 = rail 尾部的 live 步：心跳环落在竖线上，满 15s 才显示计时。 -->
           <div v-if="row.live" class="turn-status" role="status" aria-live="polite">
             <span class="ts-ic" aria-hidden="true" />
             <span class="ts-text">{{ row.wait ? t('等待模型响应…') : t('正在处理本轮…') }}</span>
@@ -1179,11 +1282,7 @@ defineExpose({ scrollToPrompt })
       </div>
     </template>
 
-    <!--
-      前面没有 assistant turn 可并时，等待态才自己占一行。
-      F5：这行不再有头像和「Pi」meta——悬空形态就是用户截图里的孤立蓝圈，
-      只留 rail 上的那颗心跳环 + 一行字。
-    -->
+    <!-- 前面没有 assistant turn 可并时，等待态才自己占一行，只留心环 + 一行字。 -->
     <div v-if="waitStandalone" class="msg-row assistant">
       <div class="msg-body no-rail">
         <div class="turn-status" role="status" aria-live="polite">
@@ -1194,18 +1293,12 @@ defineExpose({ scrollToPrompt })
       </div>
     </div>
 
-    <ArtifactPreview
-      v-if="open"
-      :artifact="open"
-      :root="root"
-      @close="open = null"
-      @quote="onArtifactQuote"
-    />
+    <!-- 产物预览已升右栏文件段（useArtifactRail）：消息流只留卡片入口。 -->
 
     <!--
       选区引用浮层：Teleport 到 body 是为了跳出 .msgs 的滚动裁剪（overflow 容器里
       fixed 仍受 transform 祖先影响，body 是唯一干净参照系）。selPopStyle 是纯视口
-      定位（AUDIT-021 同类豁免：功能性动态坐标，不是装饰样式）。
+      定位（ 同类豁免：功能性动态坐标，不是装饰样式）。
     -->
     <Teleport to="body">
       <div

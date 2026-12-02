@@ -3,7 +3,7 @@
  * 统一按钮。变体分两类：
  * - 语义色：主操作 / 次操作 / 危险 / 纯图标 / 纯文字
  * - 形态：菜单项 / 标签页 / 卡片 / chip —— 只重置基座对非行内按钮的布局干扰，
- *   几何与配色仍由调用方的页面样式决定；role、aria 属性、tabindex、键盘事件靠 attr 透传。
+ * 几何与配色仍由调用方的页面样式决定；role、aria 属性、tabindex、键盘事件靠 attr 透传。
  * 未定义 size 时沿用 base.css 的默认按钮尺寸，保证迁移时视觉不变。
  */
 import { computed, useAttrs } from 'vue'

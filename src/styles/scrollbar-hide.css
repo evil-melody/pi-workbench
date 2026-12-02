@@ -1,0 +1,16 @@
+/*
+ * 原生滚动条全局隐藏。WKWebView（Tauri 渲染层）无视全部滚动条 CSS：
+ * ::-webkit-scrollbar 被忽略、scrollbar-color/width 在 legacy 常显模式下
+ * 只出系统外观（三轮真机 PNG 像素实证：thumb 恒 12px rgb(194,194,194)）。
+ * 唯一可靠路径：原生条隐藏 + overlayScroll.ts DOM 浮条接管视觉。
+ * scrollbar-width:none 覆盖 Firefox/Chrome；::-webkit-scrollbar width:0
+ * 覆盖 WebKit——两条路不互斥，各引擎各认各的。
+ */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

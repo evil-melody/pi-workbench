@@ -1,13 +1,11 @@
 /*
  * 首页落地页：品牌 → 输入框 → 场景建议。
- *
  * 三条约束（都是踩过的坑）：
  * 1. 只用一个强调色 —— 分类/技能一律跟随 --accent，首页不再自带第二套主色；
- * 2. 内容比窗口高时能滚动 —— 旧版 overflow:hidden 会把标题整段裁掉；
+ * 2. 内容比窗口高时能滚动 —— overflow:hidden 会把标题整段裁掉；
  * 3. 左右操作条各管各的换行 —— 右侧执行控制不再被挤到自己占一行。
- *
- * 背景是纯 --bg：之前的整页竖向渐变 + 两团径向光（含第二色 teal）属于装饰渐变，
- * 观感靠「大输入容器 + 吉祥物」撑，不靠底色。hero-bg / hero-glow 两层保留但不再画东西。
+ * 背景光晕对齐 ag-ui Dojo 的 viewer-layout：hero-bg / hero-glow 两层画柔和彩圆，
+ * 颜色走 --glow-* 令牌，与 Dojo 的模糊椭圆同色系；大输入容器仍是视觉主角。
  */
 
 .chat-hero {
@@ -22,19 +20,34 @@
   background: var(--bg);
 }
 
+/*
+ * Dojo 式背景：viewer-layout 用六枚 blur(103px) 的彩色椭圆铺底。
+ * 这里用 radial-gradient 一次画完，零 DOM、零 blur 滤镜（渐变边缘天然柔和），
+ * 颜色走 base.css 的 --glow-* 令牌，随主题切换。
+ */
 .hero-bg,
 .hero-glow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: none;
+  display: none;
+}
+
+.hero-bg {
+  background:
+    radial-gradient(38% 34% at 12% 18%, var(--glow-orange), transparent 70%),
+    radial-gradient(42% 38% at 86% 12%, var(--glow-lilac), transparent 70%),
+    radial-gradient(40% 36% at 78% 82%, var(--glow-yellow), transparent 72%);
+}
+
+.hero-glow {
+  background:
+    radial-gradient(36% 32% at 20% 84%, var(--glow-mint), transparent 70%),
+    radial-gradient(44% 40% at 52% 50%, var(--glow-lilac), transparent 74%);
 }
 
 .hero-card {
   position: relative;
   z-index: 1;
   /* 落地页用独立的窄卡宽度（--hero-col），不跟消息列铺满：
-     输入框是主角，但一行拉到全屏宽反而难对齐视线（用户「输入框太宽」）。 */
+     输入框是主角，但一行拉到全屏宽反而难对齐视线。 */
   width: min(var(--hero-col), calc(100% - 48px));
   /* margin:auto 让内容比窗口矮时居中、比窗口高时从顶部开始滚 */
   margin: auto;
@@ -54,14 +67,13 @@
   gap: var(--sp-1);
 }
 
+/* 吉祥物背后的柔和光晕：让透明底图不像贴纸一样浮在背景上 */
 .hero-art {
   position: relative;
   display: grid;
   place-items: center;
 }
 
-/* 吉祥物背后的柔和光晕：让透明底图不像贴纸一样浮在背景上。
-   单色 accent-soft，与 --accent 同一条色相，不构成第二强调色。 */
 .hero-art::before {
   content: '';
   position: absolute;
@@ -71,13 +83,29 @@
   filter: blur(10px);
 }
 
-/* 常驻循环的浮动动画去掉：静态页面上没有任何东西在「等结果」。 */
+/* 浅底上淡 mint 大团糊成水渍（真机判退过）：换成深 accent 低透明度的窄光圈，
+   读成干净衬底而不是脏斑。 */
+[data-theme='light'] .hero-art::before {
+  inset: -14% -10%;
+  background: radial-gradient(circle at 50% 56%, rgba(27, 147, 111, 0.14), transparent 62%);
+}
+
 .hero-mascot {
   position: relative;
-  width: 96px;
+  width: 136px;
   height: auto;
   object-fit: contain;
-  filter: drop-shadow(var(--sh-mascot));
+  filter: drop-shadow(0 14px 26px rgba(16, 40, 80, 0.18));
+  animation: mascot-float 5s ease-in-out infinite;
+}
+
+@keyframes mascot-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-mascot { animation: none; }
 }
 
 .hero-title {
@@ -112,138 +140,40 @@
   gap: var(--sp-1);
 }
 
-.hero-hint {
+/* ── 建议 chips ─────────────────────────────────────────────── */
+.hero-chips {
   display: flex;
-  align-items: center;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: var(--sp-1);
-  margin: 0;
-  text-align: center;
-  color: var(--text-faint);
-  font-size: var(--fs-meta);
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
 }
 
-/* ── 场景 + 技能建议 ────────────────────────────────────────── */
-.hero-suggest {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-.cat-track {
+.chip-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1);
+  gap: 6px;
+  height: var(--row-h);
+  padding: 0 var(--sp-3);
   border: 1px solid var(--border);
   border-radius: var(--r-full);
   background: var(--bg-elev);
-}
-
-.cat-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  /* 全局 button 的 min-height 就是 --row-h；写 30 只会被顶回 36，声明与实际不一致。 */
-  height: var(--row-h);
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r-full);
-  background: transparent;
   color: var(--text-dim);
-  font-size: var(--fs-base);
-  font-weight: var(--fw-semibold);
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .cat-pill:hover {
-    color: var(--text);
-    background: var(--bg-hover);
-}
-}
-
-/* 选中态降为浅底：整页唯一的主按钮是发送键，分类只是筛选器。 */
-.cat-pill.on {
-  background: var(--bg-hover);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-soft);
-}
-
-.cat-icon {
-  width: 17px;
-  height: 17px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-sm);
-  background: var(--bg-hover);
-  color: var(--text-dim);
-  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
-}
-
-.cat-pill.on .cat-icon {
-  background: transparent;
-  color: var(--text);
-}
-
-.hero-skills {
-  width: 100%;
-  /* 4×2 网格：8 个技能按列对齐，两行左边缘落在同一组列上。
-     居中换行会得到 6+2，第二行两个 chip 的起点与第一行完全错开。 */
-  display: grid;
-  grid-template-columns: repeat(4, max-content);
-  justify-content: center;
-  gap: var(--sp-2);
-}
-
-/* 同列两个 chip 等宽：列宽取最宽文案，左边缘严格对齐。 */
-.hero-skills .skill-chip {
-  justify-self: stretch;
-}
-
-.skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: var(--row-h);
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--r-full);
-  background: transparent;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-meta);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease);
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 
-/* 建议项 hover 只提对比：强调色留给「当前选中」的分类，避免满屏蓝。 */
 @media (hover: hover) {
-  .skill-chip:hover {
+  .chip-pill:hover {
     border-color: var(--border-strong);
-    background: var(--bg-hover);
     color: var(--text);
-}
+  }
 }
 
-.skill-chip .app-icon {
+.chip-arrow {
   color: var(--text-faint);
-  transition: color var(--dur-fast) var(--ease);
-}
-
-@media (hover: hover) {
-
-  .skill-chip:hover .app-icon {
-    color: var(--text-dim);
-}
 }
 
 /* ── Responsive ─────────────────────────────────────────────── */
@@ -255,28 +185,14 @@
   }
 
   .hero-mascot {
-    width: 80px;
+    width: 108px;
   }
 
   .hero-title {
     font-size: var(--fs-page);
   }
 
-  /* 窄屏不再把右组折到第二排：ComposerShell.css 在 ≤640 收起低优先级触发器，
-     操作条始终一行。 */
-
-  .cat-track {
-    width: 100%;
-  }
-
-  /* 窄屏 4 列会横溢：退成 2 列，chip 自动等宽。 */
-  .hero-skills {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .cat-pill {
-    flex: 1;
-    justify-content: center;
+  .chip-pill {
     padding: 0 var(--sp-2);
   }
 }

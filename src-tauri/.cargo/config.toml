@@ -1,0 +1,12 @@
+# macOS 链接器警告「__eh_frame section too large (max 16MB) to encode dwarf unwind
+# offsets in compact unwind table」的根治：debug 单体的 DWARF 展开偏移编不进
+# 16MB 的 compact unwind 表，ld 就整段退回 eh_frame 并每次链接都报警告。
+# -no_compact_unwind 让 ld 不再尝试 compact 编码，直接用 eh_frame——unwind 语义
+# 不变（Rust panic=unwind 照常），只是放弃「更紧凑」的 Apple 私有表；debug 产物
+# 不在乎这点体积，在乎的是警告刷屏（用户明确要求不再出现）。
+# 只对 Apple 目标加：Linux/Windows 链接器不认识这个参数。
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-no_compact_unwind"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-no_compact_unwind"]

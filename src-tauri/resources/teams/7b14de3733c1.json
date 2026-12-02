@@ -1,0 +1,19 @@
+{
+  "created_at": 1795081303837,
+  "gates": [],
+  "id": "7b14de3733c1",
+  "lead": "e:research-chief-editor",
+  "member_overrides": {},
+  "members": [
+    "e:research-chief-editor",
+    "e:research-planner",
+    "e:topic-researcher",
+    "e:draft-reviewer",
+    "e:draft-reviser",
+    "e:report-writer",
+    "e:report-publisher"
+  ],
+  "name": "深度研究团队",
+  "on_failure": "stop",
+  "strategy": "sequential"
+}
